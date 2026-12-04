@@ -3,7 +3,7 @@
 AI 서비스 사례 연구 1 · 기말 프로젝트 · 브로맨스 조
 
 > 서비스 정의와 추적표는 기획서 확정 후 `docs/추적표.md`에 채웁니다.
-> 지금 이 저장소는 **가짜 데이터로 처음부터 끝까지 돌아가는 틀**입니다. 각자 자기 폴더의 가짜 값을 진짜로 바꾸면 됩니다.
+> 지금 이 저장소는 **연습용(가짜) 데이터로 처음부터 끝까지 돌아가는 상태**입니다. 역할별로 할 일은 **`docs/시작가이드.md`**를 보세요.
 
 ---
 
@@ -28,15 +28,15 @@ AI 서비스 사례 연구 1 · 기말 프로젝트 · 브로맨스 조
 
 ```
 agri-buy-advisor/
-├─ app/        서버, DB, LLM 호출, 입력·출력 형식       (통합)
-├─ ui/         화면                                    (통합)
-├─ ml/         가격 예측 모델                          (담당 미정)
-├─ logic/      구매 수량 계산 규칙                      (담당 미정)
-├─ rag/        근거 문서 검색, 문서 기반 답변             (담당 미정)
+├─ app/        서버, DB, LLM 호출, 입력·출력 형식       (백엔드)
+├─ logic/      구매 수량 계산 규칙                      (백엔드)
+├─ ui/         화면                                    (프론트)
+├─ data/       데이터 받기·정리, 연습용 데이터 생성       (프론트)
+├─ ml/         가격 예측 모델                          (AI)
+├─ rag/        근거 문서 검색, 문서 기반 답변             (AI)
 │  └─ docs/    검색할 자료 넣는 곳
-├─ eval/       평가 스크립트, 질문·정답 목록             (각 담당)
-├─ data/       데이터 (raw: 원본, processed: 정리본)
-└─ docs/       추적표, 함수 약속(인터페이스)
+├─ eval/       평가: 기준선·GPT 단독 비교, 비용 비교      (팀장)
+└─ docs/       추적표, 함수 약속, 시작 가이드             (팀장)
 ```
 
 ## 3. 실행 방법 (Windows PowerShell 기준)
@@ -55,19 +55,26 @@ pip install -r requirements.txt
 copy .env.example .env
 #    → 키가 없어도 LLM_PROVIDER=demo 그대로 두면 전체가 돌아갑니다
 
-# 3) 서버 켜기 (창 1)
+# 3) 연습용 데이터 만들고 모델 학습 (처음 한 번, 진짜 데이터가 생기면 다시)
+python -m data.make_practice_data
+python -m ml.train
+
+# 4) 서버 켜기 (창 1)
 uvicorn app.main:app --reload --port 8000
 #    → http://localhost:8000/docs 에서 API 직접 실행 가능
 
-# 4) 화면 켜기 (창 2, 가상환경 활성화 후)
+# 5) 화면 켜기 (창 2, 가상환경 활성화 후)
 streamlit run ui/app.py
 ```
 
 각 기능만 따로 확인할 때:
 ```powershell
-python -m ml.predict
-python -m logic.advise
-python -m rag.ask
+python -m ml.predict        # 예측
+python -m logic.advise      # 구매 수량 계산
+python -m rag.search        # 문서 검색 (근거 없으면 0건)
+python -m rag.ask           # 문서 근거 답변
+python -m eval.m_prediction # 예측 오차 비교표
+python -m eval.m_cost       # 구매 총비용 비교
 ```
 
 ## 4. API 목록
@@ -78,6 +85,7 @@ python -m rag.ask
 | `POST /advise` | 예측 → 수량 계산 → 근거 검색 → 보고서 문장 → 제안 저장 (승인 대기) |
 | `POST /approve` | 담당자 승인/반려 |
 | `POST /ask` | 자료 근거로 질문에 답하기 (근거 없으면 거절) |
+| `GET /prices` | 최근 가격 (화면 그래프용) |
 | `GET /history` | 제안·승인 이력 |
 | `GET /cost` | LLM 요청 1건당 평균 비용 |
 
@@ -94,17 +102,26 @@ python -m rag.ask
 
 | 파일 | 출처 | 담당 |
 |---|---|---|
-| `app/main.py`, `app/db.py`, `app/llm.py`, `app/schemas.py`, `app/config.py` | 직접 작성 (서버 구조는 수업 24-2 참고) | 통합 |
-| `ui/app.py` | 직접 작성 | 통합 |
-| `ml/train.py` | 수업 9차시 XGBoost 코드 기반 확장 | |
-| `ml/predict.py` | 직접 작성 | |
-| `logic/advise.py` | 직접 작성 | |
-| `rag/search.py`, `rag/build_index.py` | 수업 17-2, 24-2 기반 확장 예정 | |
-| `rag/ask.py` | 직접 작성 (프롬프트 구조 수업 13차시 참고) | |
-| `eval/*` | 직접 작성 | |
-| 외부 오픈소스 | FastAPI, Streamlit, XGBoost, scikit-learn, pandas, (FAISS) | |
+| `app/*` | 직접 작성 (서버 구조는 수업 24-2 참고) | 백엔드 |
+| `logic/advise.py`, `logic/rules.yaml` | 직접 작성 | 백엔드 |
+| `ui/app.py` | 직접 작성 | 프론트 |
+| `data/*` | 직접 작성 | 프론트 |
+| `ml/train.py` | 수업 9차시 XGBoost 코드 기반 확장 | AI |
+| `ml/features.py`, `ml/predict.py` | 직접 작성 | AI |
+| `rag/search.py` | 직접 작성 (수업 17-2·18-2 내용을 TF-IDF로 구현) | AI |
+| `rag/ask.py` | 직접 작성 (프롬프트 구조 수업 13차시 참고) | AI |
+| `eval/*` | 직접 작성 | 팀장 |
+| 외부 오픈소스 | FastAPI, Streamlit, XGBoost, scikit-learn, pandas, OpenAI SDK | |
 
-## 7. 일정
+예시 코드는 백엔드 담당이 처음 작성했고, 각 담당자가 이어서 수정·설명합니다. 담당자 이름은 확정 후 채웁니다.
+
+## 7. 제출 전 점검
+- [ ] 진짜 데이터(`data/processed/train.csv`)로 다시 학습 → 화면의 "연습용" 경고가 사라짐
+- [ ] `rag/docs/_예시_가짜자료.md` 삭제
+- [ ] `eval/` 결과를 진짜 데이터로 다시 뽑기, GPT 단독 결과 채우기
+- [ ] `.env`가 GitHub에 없는지 확인
+
+## 8. 일정
 
 | 날짜 | 할 일 |
 |---|---|

@@ -1,6 +1,6 @@
 """FAISS 인덱스 만들기 (뼈대).
 
-담당: (미정)   코드 출처: 수업 17-2 FAISS, 18-2 Chunk, 24-2 코드 기반으로 확장 예정
+담당: AI   코드 출처: 수업 17-2 FAISS, 18-2 Chunk, 24-2 코드 기반으로 확장 예정
 
 할 일
   1) requirements.txt 에서 faiss-cpu, sentence-transformers 주석 해제 후 설치

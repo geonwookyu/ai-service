@@ -1,4 +1,4 @@
-"""화면 (Streamlit). 서버(FastAPI)를 불러 결과를 보여 줍니다. (담당: 통합 / 직접 작성)
+"""화면 (Streamlit). 서버(FastAPI)를 불러 결과를 보여 줍니다. (담당: 프론트 / 예시 작성: 백엔드)
 
 실행:  streamlit run ui/app.py   (서버를 먼저 켜 두세요: uvicorn app.main:app --port 8000)
 """
@@ -38,7 +38,25 @@ with tab1:
                       f"{(p['pred'] - p['current_price']) / p['current_price'] * 100:+.1f}%")
             c3.metric("예측 범위", f"{p['low']:,.0f} ~ {p['high']:,.0f}")
             if p["is_dummy"]:
-                st.warning("가짜 예측값입니다 (모델 연결 전).")
+                st.warning(f"연습용(가짜) 예측입니다 · 모델 {p['model_version']}")
+
+            # 지난 30일 실제 가격 + 7일 뒤 예측(범위) 그래프
+            hist = call("GET", "/prices", params={"base_date": d.isoformat(), "days": 30})
+            if hist and hist["rows"]:
+                import pandas as pd
+
+                chart = pd.DataFrame(hist["rows"]).rename(columns={"price": "실제 가격"})
+                chart["date"] = pd.to_datetime(chart["date"])
+                future = pd.DataFrame({
+                    "date": pd.to_datetime([p["base_date"], p["target_date"]]),
+                    "예측": [p["current_price"], p["pred"]],
+                    "범위 하한": [p["current_price"], p["low"]],
+                    "범위 상한": [p["current_price"], p["high"]],
+                })
+                chart = pd.concat([chart, future], ignore_index=True).set_index("date").sort_index()
+                st.line_chart(chart)
+                if hist["is_practice"]:
+                    st.caption("그래프의 실제 가격도 연습용 가짜 데이터입니다.")
 
 with tab2:
     c1, c2, c3 = st.columns(3)

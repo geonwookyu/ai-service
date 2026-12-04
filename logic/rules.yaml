@@ -2,3 +2,7 @@
 max_stock_days: 10         # 보관 한도: 사용량 기준 며칠분까지 보관 가능한가
 rise_threshold_pct: 5      # 7일 뒤 몇 % 이상 오르면 "미리 구매"로 볼 것인가
 extra_days_when_rise: 3    # 오를 때 이번 주 사용량에 며칠분을 더 살 것인가
+
+# 비용 비교(eval/m_cost.py)에 쓰는 값 (예시 값 - 팀에서 확정하세요)
+holding_cost_won_per_kg_day: 3      # 1kg을 하루 보관하는 비용 (냉장 창고비 등)
+shortage_premium_pct: 20            # 재고가 모자라 급하게 살 때 더 내는 비율 (%)

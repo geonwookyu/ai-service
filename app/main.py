@@ -1,4 +1,4 @@
-"""FastAPI 서버: 각 기능을 API로 묶고, 순서대로 연결합니다. (담당: 통합 / 수업 24-2 구조 참고, 직접 작성)
+"""FastAPI 서버: 각 기능을 API로 묶고, 순서대로 연결합니다. (담당: 백엔드 / 수업 24-2 구조 참고, 직접 작성)
 
 실행:  uvicorn app.main:app --reload --port 8000
 문서:  http://localhost:8000/docs   (API 목록 = 제출 문서에 캡처로 사용 가능)
@@ -42,6 +42,15 @@ def api_predict(req: PredictRequest):
         raise HTTPException(status_code=422, detail=f"예측할 수 없습니다: {e}")
 
 
+@app.get("/prices", summary="기준일까지 최근 가격 (화면 그래프용, DB·파일 조회)")
+def api_prices(base_date: str, days: int = 30):
+    from data import prices
+    try:
+        return {"is_practice": prices.is_practice(), "rows": prices.recent(base_date, days)}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 @app.post("/ask", response_model=AskResponse, summary="자료 근거로 질문에 답하기 (근거 없으면 거절)")
 def api_ask(req: AskRequest):
     return rag_ask(req.question)
@@ -63,8 +72,11 @@ def _numbers_ok(text: str, allowed: set[str]) -> bool:
 
 @app.post("/advise", response_model=AdviseResponse, summary="구매 제안 (예측 → 계산 → 근거 → 설명)")
 def api_advise(req: AdviseRequest):
-    # 1) 예측 (코드)
-    p = predict(req.base_date)
+    # 1) 예측 (코드) - 데이터가 없으면 제안을 만들지 않고 이유를 돌려줌 (오류 처리)
+    try:
+        p = predict(req.base_date)
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"예측할 수 없어 제안을 만들지 않았습니다: {e}")
     # 2) 수량·비용 계산 (코드)
     calc = calc_quantity(p, req.stock_kg, req.weekly_usage_kg)
     # 3) 근거 검색 (코드)
