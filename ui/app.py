@@ -18,7 +18,13 @@ st.caption("실증 품목: 배추 · 과제 시연용 · 가짜 값(is_dummy)이
 def call(method: str, path: str, **kw):
     try:
         r = requests.request(method, f"{API}{path}", timeout=60, **kw)
-        r.raise_for_status()
+        if r.status_code >= 400:  # 서버가 보낸 안내 문구를 그대로 보여 줌
+            try:
+                detail = r.json().get("detail")
+            except Exception:
+                detail = r.text
+            st.error(f"요청 실패 ({r.status_code}): {detail}")
+            return None
         return r.json()
     except Exception as e:
         st.error(f"서버 호출 실패: {e}")

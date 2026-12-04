@@ -108,8 +108,11 @@ def api_advise(req: AdviseRequest):
 
 @app.post("/approve", summary="담당자 승인/반려 (사람 확인 단계)")
 def api_approve(req: ApproveRequest):
-    if not db.get_proposal(req.proposal_id):
+    prop = db.get_proposal(req.proposal_id)
+    if not prop:
         raise HTTPException(status_code=404, detail="해당 제안이 없습니다.")
+    if prop["status"] != "pending":  # 한 번 결정된 제안은 다시 바꾸지 않음 (이력 보존)
+        raise HTTPException(status_code=409, detail=f"이미 처리된 제안입니다 (현재 상태: {prop['status']}).")
     db.decide(req.proposal_id, req.decision, req.approver, req.comment)
     return {"proposal_id": req.proposal_id, "status": req.decision}
 
