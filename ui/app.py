@@ -10,9 +10,9 @@ import streamlit as st
 
 API = os.getenv("API_URL", "http://localhost:8000")
 
-st.set_page_config(page_title="배추 구매 의사결정 도우미", layout="wide")
-st.title("배추 구매 의사결정 도우미")
-st.caption("과제 시연용 · 가짜 값(is_dummy)이 표시되면 아직 실제 모델·자료가 연결되지 않은 상태입니다.")
+st.set_page_config(page_title="농산물 구매 의사결정 도우미", layout="wide")
+st.title("농산물 구매 의사결정 도우미")
+st.caption("실증 품목: 배추 · 과제 시연용 · 가짜 값(is_dummy)이 표시되면 아직 실제 모델·자료가 연결되지 않은 상태입니다.")
 
 
 def call(method: str, path: str, **kw):

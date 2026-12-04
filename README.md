@@ -1,4 +1,4 @@
-# 배추 구매 의사결정 도우미 (가칭)
+# 농산물 구매 의사결정 도우미 (실증 품목: 배추)
 
 AI 서비스 사례 연구 1 · 기말 프로젝트 · 브로맨스 조
 
@@ -27,7 +27,7 @@ AI 서비스 사례 연구 1 · 기말 프로젝트 · 브로맨스 조
 ## 2. 폴더
 
 ```
-baechu-advisor/
+agri-buy-advisor/
 ├─ app/        서버, DB, LLM 호출, 입력·출력 형식       (통합)
 ├─ ui/         화면                                    (통합)
 ├─ ml/         가격 예측 모델                          (담당 미정)
@@ -44,7 +44,7 @@ baechu-advisor/
 ```powershell
 # 0) 코드 받기
 git clone <저장소 주소>
-cd baechu-advisor
+cd agri-buy-advisor      # 받은 저장소 폴더로 이동 (저장소 이름과 같음)
 
 # 1) 가상환경 (수업 때 만든 Python 3.11 환경을 써도 됩니다)
 py -3.11 -m venv .venv

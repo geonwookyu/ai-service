@@ -21,7 +21,7 @@ from ml.predict import predict
 from rag.ask import ask as rag_ask
 from rag.search import search
 
-app = FastAPI(title="배추 구매 의사결정 도우미 API", version="0.1.0")
+app = FastAPI(title="농산물 구매 의사결정 도우미 API (실증: 배추)", version="0.1.0")
 db.init_db()
 
 
