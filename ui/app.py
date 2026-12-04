@@ -1,0 +1,87 @@
+"""화면 (Streamlit). 서버(FastAPI)를 불러 결과를 보여 줍니다. (담당: 통합 / 직접 작성)
+
+실행:  streamlit run ui/app.py   (서버를 먼저 켜 두세요: uvicorn app.main:app --port 8000)
+"""
+import os
+from datetime import date
+
+import requests
+import streamlit as st
+
+API = os.getenv("API_URL", "http://localhost:8000")
+
+st.set_page_config(page_title="배추 구매 의사결정 도우미", layout="wide")
+st.title("배추 구매 의사결정 도우미")
+st.caption("과제 시연용 · 가짜 값(is_dummy)이 표시되면 아직 실제 모델·자료가 연결되지 않은 상태입니다.")
+
+
+def call(method: str, path: str, **kw):
+    try:
+        r = requests.request(method, f"{API}{path}", timeout=60, **kw)
+        r.raise_for_status()
+        return r.json()
+    except Exception as e:
+        st.error(f"서버 호출 실패: {e}")
+        return None
+
+
+tab1, tab2, tab3 = st.tabs(["① 가격 예측", "② 구매 제안·승인", "③ 원인 질문"])
+
+with tab1:
+    d = st.date_input("기준일", value=date(2025, 11, 3), key="d1")
+    if st.button("예측하기"):
+        p = call("POST", "/predict", json={"base_date": d.isoformat()})
+        if p:
+            c1, c2, c3 = st.columns(3)
+            c1.metric("현재 가격", f"{p['current_price']:,.0f} {p['unit']}")
+            c2.metric(f"7일 뒤 예측 ({p['target_date']})", f"{p['pred']:,.0f} {p['unit']}",
+                      f"{(p['pred'] - p['current_price']) / p['current_price'] * 100:+.1f}%")
+            c3.metric("예측 범위", f"{p['low']:,.0f} ~ {p['high']:,.0f}")
+            if p["is_dummy"]:
+                st.warning("가짜 예측값입니다 (모델 연결 전).")
+
+with tab2:
+    c1, c2, c3 = st.columns(3)
+    d2 = c1.date_input("기준일", value=date(2025, 11, 3), key="d2")
+    stock = c2.number_input("현재 재고 (kg)", min_value=0.0, value=2000.0, step=100.0)
+    usage = c3.number_input("주간 사용량 (kg)", min_value=1.0, value=7000.0, step=100.0)
+    if st.button("이번 주 분석"):
+        st.session_state["advice"] = call("POST", "/advise", json={
+            "base_date": d2.isoformat(), "stock_kg": stock, "weekly_usage_kg": usage})
+
+    a = st.session_state.get("advice")
+    if a:
+        st.subheader(f"제안 #{a['proposal_id']}: {a['qty_kg']:,.0f}kg 구매 (약 {a['cost_won']:,.0f}원)")
+        st.write(a["report"])
+        st.markdown("**계산 근거**")
+        for r in a["reasons"]:
+            st.write("- " + r)
+        st.markdown("**가격 변동 원인 자료**")
+        for e in a["evidence"] or []:
+            st.write(f"- {e['title']} ({e['date']}, {e['source']})")
+        st.info(f"신뢰도: {a['confidence']} · 최종 결정은 담당자가 합니다 (needs_review)")
+        b1, b2, _ = st.columns([1, 1, 4])
+        if b1.button("승인"):
+            res = call("POST", "/approve", json={"proposal_id": a["proposal_id"], "decision": "approved"})
+            if res:
+                st.success("승인되어 이력에 저장했습니다.")
+        if b2.button("반려"):
+            res = call("POST", "/approve", json={"proposal_id": a["proposal_id"], "decision": "rejected"})
+            if res:
+                st.warning("반려되어 이력에 저장했습니다.")
+
+    with st.expander("제안·승인 이력"):
+        h = call("GET", "/history")
+        if h:
+            st.dataframe(h)
+
+with tab3:
+    q = st.text_input("질문", value="이번 주 배추 가격이 왜 오르나요?")
+    if st.button("질문하기"):
+        res = call("POST", "/ask", json={"question": q})
+        if res:
+            (st.success if res["found"] else st.error)(res["answer"])
+            for i, s in enumerate(res["sources"], 1):
+                st.caption(f"[{i}] {s['title']} · {s['source']} · {s['date']}")
+            if res["is_dummy"]:
+                st.warning("예시(가짜) 자료로 답했습니다.")
