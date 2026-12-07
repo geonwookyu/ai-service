@@ -1,4 +1,5 @@
 """담당: 프론트·데이터(karo-oo). 공개 가격표와 관측표 정리, Codex 작성 보조."""
+import argparse
 import calendar
 from datetime import date
 from pathlib import Path
@@ -38,7 +39,10 @@ def price_days(year):
 
 
 def weather_days(year, kind):
-    soup = page(kind, year)
+    return parse_weather(page(kind, year), year, kind, range(1, 13))
+
+
+def parse_weather(soup, year, kind, months):
     for field, expected in {"stn": "261", "yy": str(year), "obs": "07" if kind == "temp" else "21"}.items():
         selected = soup.select_one(f"select[name={field}] option[selected]")
         if selected is None or selected.get("value") != expected:
@@ -61,6 +65,8 @@ def weather_days(year, kind):
         if len(reported) != 12:
             raise ValueError(f"{year}년 강수량 월합계를 확인하세요.")
         for month, raw in enumerate(reported, 1):
+            if month not in months:
+                continue
             daily = [v for d, v in values.items() if d.month == month and v is not None]
             if not raw or round(sum(daily), 1) != float(raw):
                 raise ValueError(f"{year}-{month:02}: 일강수량과 월합계가 일치하지 않습니다.")
@@ -69,7 +75,22 @@ def weather_days(year, kind):
     return values
 
 
+def write_csv(frame, output):
+    with NamedTemporaryFile(dir=output.parent, delete=False, suffix=".tmp") as tmp:
+        tmp_path = Path(tmp.name)
+    try:
+        frame.to_csv(tmp_path, index=False, lineterminator="\n")
+        tmp_path.replace(output)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", type=Path, default=OUT)
+    output = parser.parse_args().output
+    if output.exists() and pd.read_csv(output, usecols=["date"])["date"].max() > f"{max(YEARS)}-12-31":
+        parser.error("더 최근 관측값이 있습니다. 과거 자료 재생성에는 별도 --output 파일을 지정하세요.")
     records = []
     for year in YEARS:
         temps = weather_days(year, "temp")
@@ -82,14 +103,8 @@ def main():
                 raise ValueError(f"{day}: 기상 관측값을 확인하세요.")
             records.append((day, price, temps[day], rainfall[day], days_to_next_holiday(pd.Timestamp(day))))
     frame = pd.DataFrame(records, columns=["date", "price", "temp", "rain", "days_to_holiday"])
-    with NamedTemporaryFile(dir=OUT.parent, delete=False, suffix=".tmp") as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        frame.to_csv(tmp_path, index=False, lineterminator="\n")
-        tmp_path.replace(OUT)
-    finally:
-        tmp_path.unlink(missing_ok=True)
-    print(f"{len(frame)}거래일 저장: {OUT}")
+    write_csv(frame, output)
+    print(f"{len(frame)}거래일 저장: {output}")
 
 
 if __name__ == "__main__":

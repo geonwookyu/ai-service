@@ -1,6 +1,6 @@
 """담당: 프론트(karo-oo). 팀의 Streamlit 예시와 API를 사용, Codex 작성 보조."""
 import os
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 
@@ -99,17 +99,38 @@ def price_ledger(rows):
         st.dataframe(prices.iloc[::-1], hide_index=True, use_container_width=True)
 
 
+def latest_trade_day():
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    recent = call("GET", "/prices", params={"base_date": today.isoformat(), "days": 90})
+    if recent and recent["rows"]:
+        return date.fromisoformat(recent["rows"][-1]["date"])
+    return None
+
+
+def select_latest():
+    latest = latest_trade_day()
+    if latest:
+        st.session_state.d1 = latest
+        st.session_state.latest_trade = latest
+        st.session_state.refresh_prices = True
+    else:
+        st.session_state.latest_unavailable = True
+
+
 def prices_page():
-    previous = st.session_state.get("price_query", (DEMO_DATE.isoformat(), 30))
+    previous = st.session_state.get("price_query", (st.session_state.latest_trade.isoformat(), 30))
     title, date_filter, window, action = st.columns([2.45, 1.3, 1.35, .8])
     title.markdown('<h1 class="page-title">배추 시세</h1>', unsafe_allow_html=True)
     day = date_filter.date_input("조회 기준일", date.fromisoformat(previous[0]), key="d1")
     periods = [7, 30, 90]
     period = window.radio("조회 기간", periods, index=periods.index(previous[1]), horizontal=True,
                           format_func=lambda n: f"{n}일", key="price_period")
-    refresh = action.button("다시 조회", use_container_width=True)
+    action.button("최신 거래일", on_click=select_latest, use_container_width=True)
+    if st.session_state.pop("latest_unavailable", False):
+        st.info("최근 90일의 거래 자료를 찾지 못했습니다. 조회 기준일을 직접 선택하세요.")
     query = (day.isoformat(), period)
-    if refresh or st.session_state.get("price_query") != query:
+    refresh = st.session_state.pop("refresh_prices", False)
+    if refresh or st.session_state.get("price_query") != query or st.session_state.get("recent") is None:
         st.session_state.price_query = query
         st.session_state.recent = call("GET", "/prices", params={"base_date": query[0], "days": period})
         st.session_state.prediction = call("POST", "/predict", json={"base_date": query[0]})
@@ -175,7 +196,7 @@ def buying_page():
     with review:
         markup('<div class="section-head"><h2>구매 조건</h2></div>')
         d, s, u = st.columns(3)
-        base = d.date_input("구매 기준일", date.fromisoformat(saved.get("base_date", DEMO_DATE.isoformat())), key="d2")
+        base = d.date_input("구매 기준일", date.fromisoformat(saved.get("base_date", st.session_state.latest_trade.isoformat())), key="d2")
         stock = s.number_input("현재 재고 (kg)", min_value=0.0, value=saved.get("stock_kg", 2000.0), step=100.0)
         usage = u.number_input("주간 사용량 (kg)", min_value=1.0, value=saved.get("weekly_usage_kg", 7000.0), step=100.0)
         inputs = {"base_date": base.isoformat(), "stock_kg": stock, "weekly_usage_kg": usage}
@@ -260,6 +281,8 @@ brand, nav = st.columns([1.2, 2.4])
 brand.markdown('<div class="brand"><i aria-hidden="true"></i>배추 구매 도우미</div>', unsafe_allow_html=True)
 section = nav.radio("업무 메뉴", ["가격 예측", "구매 제안·승인", "원인 질문"], horizontal=True,
                     label_visibility="collapsed", key="desk_nav")
+if "latest_trade" not in st.session_state:
+    st.session_state.latest_trade = latest_trade_day() or DEMO_DATE
 if section == "가격 예측":
     prices_page()
 elif section == "구매 제안·승인":
