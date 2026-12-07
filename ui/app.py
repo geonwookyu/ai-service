@@ -1,111 +1,154 @@
-"""화면 (Streamlit). 서버(FastAPI)를 불러 결과를 보여 줍니다. (담당: 프론트 / 예시 작성: 백엔드)
-
-실행:  streamlit run ui/app.py   (서버를 먼저 켜 두세요: uvicorn app.main:app --port 8000)
-"""
+"""담당: 프론트(karo-oo). 백엔드 팀의 Streamlit 예시를 수정, Codex 작성 보조."""
 import os
 from datetime import date
 
+import altair as alt
+import pandas as pd
 import requests
 import streamlit as st
 
-API = os.getenv("API_URL", "http://localhost:8000")
-
-st.set_page_config(page_title="농산물 구매 의사결정 도우미", layout="wide")
-st.title("농산물 구매 의사결정 도우미")
-st.caption("실증 품목: 배추 · 과제 시연용 · 가짜 값(is_dummy)이 표시되면 아직 실제 모델·자료가 연결되지 않은 상태입니다.")
+API = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
+DEMO_DATE = date(2025, 11, 3)
+STATUS = {"pending": "검토 대기", "approved": "승인", "rejected": "반려"}
 
 
-def call(method: str, path: str, **kw):
+def call(method, path, **kwargs):
     try:
-        r = requests.request(method, f"{API}{path}", timeout=60, **kw)
-        if r.status_code >= 400:  # 서버가 보낸 안내 문구를 그대로 보여 줌
-            try:
-                detail = r.json().get("detail")
-            except Exception:
-                detail = r.text
-            st.error(f"요청 실패 ({r.status_code}): {detail}")
-            return None
-        return r.json()
-    except Exception as e:
-        st.error(f"서버 호출 실패: {e}")
+        response = requests.request(method, f"{API}{path}", timeout=60, **kwargs)
+    except requests.RequestException:
+        st.error("서버 호출 실패. 서버가 실행 중인지 확인한 뒤 다시 시도하세요.")
         return None
+    try:
+        body = response.json()
+    except ValueError:
+        st.error(f"서버 응답을 읽을 수 없습니다 (HTTP {response.status_code}).")
+        return None
+    if not response.ok:
+        message = body.get("detail") if isinstance(body, dict) else None
+        st.error(f"요청 실패 ({response.status_code}): {message or '요청을 처리할 수 없습니다.'}")
+        return None
+    return body
 
 
-tab1, tab2, tab3 = st.tabs(["① 가격 예측", "② 구매 제안·승인", "③ 원인 질문"])
+def show_chart(rows, prediction, practice):
+    observed = pd.DataFrame(rows)
+    observed["date"] = pd.to_datetime(observed["date"])
+    obs_label = "연습용 시세" if practice else "관측 시세"
+    observed["구분"] = obs_label
+    target = pd.DataFrame([{
+        "date": pd.Timestamp(prediction["target_date"]), "price": prediction["pred"],
+        "low": prediction["low"], "high": prediction["high"], "구분": "7일 뒤 예측",
+    }])
+    x = alt.X("date:T", title="날짜", axis=alt.Axis(format="%m/%d"))
+    y = alt.Y("price:Q", title=prediction["unit"], scale=alt.Scale(zero=False))
+    color = alt.Color("구분:N", scale=alt.Scale(domain=[obs_label, "7일 뒤 예측"],
+                      range=["#23665B", "#AF521C"]), legend=alt.Legend(title=None))
+    line = alt.Chart(observed).mark_line(point=True).encode(
+        x=x, y=y, color=color, tooltip=["date:T", "price:Q"])
+    bounds = alt.Chart(target).mark_rule(strokeWidth=4).encode(
+        x=x, y=alt.Y("low:Q", title=prediction["unit"]), y2="high:Q", color=color)
+    point = alt.Chart(target).mark_point(size=110, filled=True).encode(
+        x=x, y=y, color=color, tooltip=["date:T", "price:Q", "low:Q", "high:Q"])
+    st.altair_chart((line + bounds + point).properties(height=280), use_container_width=True)
+    st.caption("점은 7일 뒤 예측가, 세로선은 예측 범위입니다.")
 
-with tab1:
-    d = st.date_input("기준일", value=date(2025, 11, 3), key="d1")
-    if st.button("예측하기"):
-        p = call("POST", "/predict", json={"base_date": d.isoformat()})
-        if p:
-            c1, c2, c3 = st.columns(3)
-            c1.metric("현재 가격", f"{p['current_price']:,.0f} {p['unit']}")
-            c2.metric(f"7일 뒤 예측 ({p['target_date']})", f"{p['pred']:,.0f} {p['unit']}",
-                      f"{(p['pred'] - p['current_price']) / p['current_price'] * 100:+.1f}%")
-            c3.metric("예측 범위", f"{p['low']:,.0f} ~ {p['high']:,.0f}")
-            if p["is_dummy"]:
-                st.warning(f"연습용(가짜) 예측입니다 · 모델 {p['model_version']}")
 
-            # 지난 30일 실제 가격 + 7일 뒤 예측(범위) 그래프
-            hist = call("GET", "/prices", params={"base_date": d.isoformat(), "days": 30})
-            if hist and hist["rows"]:
-                import pandas as pd
+def show_sources(sources):
+    for source in sources:
+        st.write(source["title"])
+        st.caption(" · ".join(str(v) for v in (source["source"], source["date"]) if v))
 
-                chart = pd.DataFrame(hist["rows"]).rename(columns={"price": "실제 가격"})
-                chart["date"] = pd.to_datetime(chart["date"])
-                future = pd.DataFrame({
-                    "date": pd.to_datetime([p["base_date"], p["target_date"]]),
-                    "예측": [p["current_price"], p["pred"]],
-                    "범위 하한": [p["current_price"], p["low"]],
-                    "범위 상한": [p["current_price"], p["high"]],
-                })
-                chart = pd.concat([chart, future], ignore_index=True).set_index("date").sort_index()
-                st.line_chart(chart)
-                if hist["is_practice"]:
-                    st.caption("그래프의 실제 가격도 연습용 가짜 데이터입니다.")
 
-with tab2:
-    c1, c2, c3 = st.columns(3)
-    d2 = c1.date_input("기준일", value=date(2025, 11, 3), key="d2")
-    stock = c2.number_input("현재 재고 (kg)", min_value=0.0, value=2000.0, step=100.0)
-    usage = c3.number_input("주간 사용량 (kg)", min_value=1.0, value=7000.0, step=100.0)
-    if st.button("이번 주 분석"):
-        st.session_state["advice"] = call("POST", "/advise", json={
-            "base_date": d2.isoformat(), "stock_kg": stock, "weekly_usage_kg": usage})
+st.set_page_config(page_title="배추 구매 도우미", layout="wide")
+st.title("배추 구매 도우미")
+st.caption("가격 단위는 원/kg, 구매 수량은 kg입니다.")
+price_tab, buying_tab, question_tab = st.tabs(["가격 예측", "구매 제안·승인", "원인 질문"])
 
-    a = st.session_state.get("advice")
-    if a:
-        st.subheader(f"제안 #{a['proposal_id']}: {a['qty_kg']:,.0f}kg 구매 (약 {a['cost_won']:,.0f}원)")
-        st.write(a["report"])
-        st.markdown("**계산 근거**")
-        for r in a["reasons"]:
-            st.write("- " + r)
-        st.markdown("**가격 변동 원인 자료**")
-        for e in a["evidence"] or []:
-            st.write(f"- {e['title']} ({e['date']}, {e['source']})")
-        st.info(f"신뢰도: {a['confidence']} · 최종 결정은 담당자가 합니다 (needs_review)")
-        b1, b2, _ = st.columns([1, 1, 4])
-        if b1.button("승인"):
-            res = call("POST", "/approve", json={"proposal_id": a["proposal_id"], "decision": "approved"})
-            if res:
-                st.success("승인되어 이력에 저장했습니다.")
-        if b2.button("반려"):
-            res = call("POST", "/approve", json={"proposal_id": a["proposal_id"], "decision": "rejected"})
-            if res:
-                st.warning("반려되어 이력에 저장했습니다.")
+with price_tab:
+    day = st.date_input("가격 기준일", DEMO_DATE, key="d1")
+    if st.button("예측하기", type="primary"):
+        st.session_state.prediction = call("POST", "/predict", json={"base_date": day.isoformat()})
+        st.session_state.recent = (
+            call("GET", "/prices", params={"base_date": day.isoformat(), "days": 30})
+            if st.session_state.prediction else None
+        )
+    p = st.session_state.get("prediction")
+    if p and p["base_date"] == day.isoformat():
+        if p["is_dummy"]:
+            st.warning("연습용 예측입니다. 실제 구매 판단에 사용할 수 없습니다.")
+        first, second, third = st.columns(3)
+        first.metric("기준일 기준 최근 가격", f"{p['current_price']:,.1f} {p['unit']}")
+        change = (p["pred"] / p["current_price"] - 1) * 100 if p["current_price"] else None
+        second.metric(f"7일 뒤 예측 · {p['target_date']}", f"{p['pred']:,.0f} {p['unit']}",
+                      f"{change:+.1f}%" if change is not None else None, delta_color="off")
+        third.metric("예측 범위", f"{p['low']:,.0f} ~ {p['high']:,.0f} {p['unit']}")
+        recent = st.session_state.get("recent")
+        if recent and recent["rows"]:
+            st.subheader("최근 30일 시세와 예측")
+            st.caption(f"마지막 시세 날짜 {recent['rows'][-1]['date']}")
+            show_chart(recent["rows"], p, recent["is_practice"])
+        elif recent is not None:
+            st.info("기준일 이전 30일 동안 등록된 시세가 없습니다.")
 
+with buying_tab:
+    left, middle, right = st.columns(3)
+    base = left.date_input("구매 기준일", DEMO_DATE, key="d2")
+    stock = middle.number_input("현재 재고 (kg)", min_value=0.0, value=2000.0, step=100.0)
+    usage = right.number_input("주간 사용량 (kg)", min_value=1.0, value=7000.0, step=100.0)
+    inputs = {"base_date": base.isoformat(), "stock_kg": stock, "weekly_usage_kg": usage}
+    if st.button("이번 주 분석", type="primary"):
+        st.session_state.advice = call("POST", "/advise", json=inputs)
+        st.session_state.advice_inputs = inputs
+    advice = st.session_state.get("advice")
+    if advice and st.session_state.advice_inputs == inputs:
+        pid = advice["proposal_id"]
+        st.subheader(f"구매 제안 #{pid}")
+        if advice["prediction"]["is_dummy"]:
+            st.warning("연습용 예측으로 계산한 제안입니다.")
+        qty, cost = st.columns(2)
+        qty.metric("제안 구매량", f"{advice['qty_kg']:,.0f} kg")
+        cost.metric("예상 구매비용", f"{advice['cost_won']:,.0f} 원")
+        st.write(advice["report"])
+        with st.expander("계산 근거와 참고 자료"):
+            for reason in advice["reasons"]:
+                st.write(f"- {reason}")
+            st.caption("제안 신뢰도 · " + {"high": "높음", "medium": "보통", "low": "낮음"}.get(
+                advice["confidence"], advice["confidence"]))
+            show_sources(advice["evidence"])
+        accept, reject = st.columns(2)
+        decision = None
+        if accept.button("승인"):
+            decision = "approved"
+        if reject.button("반려"):
+            decision = "rejected"
+        if decision:
+            result = call("POST", "/approve", json={"proposal_id": pid, "decision": decision})
+            if result:
+                advice["status"] = result["status"]
+        st.info(f"처리 상태 · {STATUS.get(advice['status'], advice['status'])}")
     with st.expander("제안·승인 이력"):
-        h = call("GET", "/history")
-        if h:
-            st.dataframe(h)
+        history = call("GET", "/history")
+        if history:
+            table = pd.DataFrame(history)
+            table["status"] = table["status"].replace(STATUS)
+            table = table.rename(columns={"id": "제안 번호", "created_at": "제안 시각", "status": "상태",
+                                          "approver": "담당자", "decided_at": "처리 시각"})
+            st.dataframe(table, hide_index=True, use_container_width=True)
+        elif history == []:
+            st.caption("등록된 구매 제안이 없습니다.")
 
-with tab3:
-    q = st.text_input("질문", value="이번 주 배추 가격이 왜 오르나요?")
-    if st.button("질문하기"):
-        res = call("POST", "/ask", json={"question": q})
-        if res:
-            (st.success if res["found"] else st.error)(res["answer"])
-            for i, s in enumerate(res["sources"], 1):
-                st.caption(f"[{i}] {s['title']} · {s['source']} · {s['date']}")
-            if res["is_dummy"]:
-                st.warning("예시(가짜) 자료로 답했습니다.")
+with question_tab:
+    question = st.text_input("배추 가격에 관해 어떤 점이 궁금한가요?", value="이번 주 배추 가격이 왜 오르나요?")
+    if st.button("질문하기", type="primary", disabled=not question.strip()):
+        st.session_state.answer = call("POST", "/ask", json={"question": question.strip()})
+        st.session_state.last_question = question.strip()
+    answer = st.session_state.get("answer")
+    if answer and st.session_state.last_question == question.strip():
+        if answer["is_dummy"]:
+            st.warning("예시 자료를 사용한 답변입니다.")
+        if answer["found"]:
+            st.write(answer["answer"])
+            st.subheader("답변에 사용한 자료")
+            show_sources(answer["sources"])
+        else:
+            st.info(answer["answer"])
