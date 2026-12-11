@@ -1,73 +1,61 @@
-"""예측: 기준일로부터 7일 뒤 가격. (담당: AI / 예시 작성: 백엔드)
+"""가격 예측 (S1): 기준 주부터 1~4주 뒤 주간 도매가와 예측 구간. (C1 / 예시 작성: 백엔드)
 
-- ml/model.pkl 이 있으면 학습된 모델로 예측, 없으면 가짜 값(is_dummy=True)
-- 연습용 데이터로 학습한 모델이면 is_dummy=True 로 표시 (화면에 경고)
-- 반환 형식(키 이름)은 바꾸지 마세요 → docs/인터페이스.md
+실패 처리: 기준 주나 직전 8주 중 빠진 주가 있으면 예측하지 않고 결측 구간을 알려 줌 (D7).
+실행: python -m ml.predict
 """
-import json
-from datetime import date, timedelta
-from pathlib import Path
+import numpy as np
+import pandas as pd
 
-HERE = Path(__file__).resolve().parent
-MODEL_PATH = HERE / "model.pkl"
-META_PATH = HERE / "model_meta.json"
-HORIZON_DAYS = 7
-
-_cache = {}
+from data import prices
+from ml.features import HORIZONS, make_features
+from ml.train import load_model
 
 
-def _load():
-    if "model" not in _cache:
-        import joblib
-        _cache["model"] = joblib.load(MODEL_PATH)
-        _cache["meta"] = json.loads(META_PATH.read_text(encoding="utf-8"))
-    return _cache["model"], _cache["meta"]
+def _confidence(width_ratio: float) -> str:
+    """4주 뒤 예측 구간 폭 ÷ 예측가. 넓을수록 신뢰도가 낮음."""
+    return "높음" if width_ratio < 0.2 else "보통" if width_ratio < 0.4 else "낮음"
 
 
-def predict(base_date: str) -> dict:
-    target = (date.fromisoformat(base_date) + timedelta(days=HORIZON_DAYS)).isoformat()
+def predict_rows(f: pd.DataFrame, models: dict, meta: dict, origins) -> pd.DataFrame:
+    """여러 기준 주에 대해 한 번에 예측 (감시·평가용). 열: origin, h, pred, low, high"""
+    out = []
+    x = f.loc[origins, meta["features"]]
+    for h in HORIZONS:
+        r = np.exp(models[h].predict(x))
+        hm = meta["horizons"][str(h)]
+        base = f.loc[origins, "price"].values
+        out.append(pd.DataFrame({"origin": origins, "h": h, "pred": base * r,
+                                 "low": base * r * np.exp(hm["q10"]), "high": base * r * np.exp(hm["q90"])}))
+    return pd.concat(out, ignore_index=True)
 
-    if not MODEL_PATH.exists():
-        # 모델이 생기기 전까지 쓰는 가짜 값 (python -m ml.train 실행하면 사라짐)
-        return {"base_date": base_date, "target_date": target, "current_price": 1300.0,
-                "pred": 1430.0, "low": 1380.0, "high": 1480.0, "unit": "원/kg",
-                "model_version": "dummy-0", "is_dummy": True}
 
-    import pandas as pd
-
-    from data import prices
-    from ml.features import FEATURES, make_features
-
-    model, meta = _load()
+def forecast(base_date: str, weeks: int = 4, item: str = "배추", version: str | None = None) -> dict:
+    prices.check_item(item)
+    if not 1 <= weeks <= 4:
+        raise ValueError("기간은 1~4주만 가능합니다.")
     df = prices.load()
-    df = df[df["date"] <= pd.Timestamp(base_date)]          # 기준일까지의 정보만 사용
-    if df.empty:
-        raise ValueError(f"{base_date} 이전 가격 데이터가 없습니다.")
+    base = prices.week_of(base_date)
+    prices.check_recent(df, base)                      # 결측이면 여기서 멈춤
+    models, meta = load_model(version)
     f = make_features(df)
-    row = f.loc[[f.index.max()]]                             # 기준일(또는 직전 거래일) 한 줄
-    if row[FEATURES].isna().any(axis=None):
-        raise ValueError("입력값을 만들 데이터가 부족합니다 (기준일 이전 4주 이상 필요).")
+    if f.loc[[base], meta["features"]].isna().any(axis=None):
+        raise prices.DataMissingError("입력값을 만들 데이터가 부족합니다 (기준 주 이전 5주 이상 필요).")
 
-    pred = float(model.predict(row[FEATURES])[0])
+    rows = predict_rows(f, models, meta, [base])
+    rows = rows[rows["h"] <= weeks]
+    out = [{"h": int(r.h), "week": (base + pd.Timedelta(weeks=int(r.h))).strftime("%Y-%m-%d"),
+            "pred": round(float(r.pred)), "low": round(float(r.low)), "high": round(float(r.high))}
+           for r in rows.itertuples()]
+    last = out[-1]
     return {
-        "base_date": base_date,
-        "target_date": target,
-        "current_price": float(row["price"].iloc[0]),
-        "pred": round(pred, 0),
-        "low": round(pred + meta["range_q10"], 0),
-        "high": round(pred + meta["range_q90"], 0),
-        "unit": "원/kg",
-        "model_version": meta["version"],
-        "is_dummy": meta["trained_on"] == "practice",
+        "item": item, "base_week": base.strftime("%Y-%m-%d"),
+        "current_price": float(f.loc[base, "price"]), "unit": "원/kg",
+        "weeks": out,
+        "confidence": _confidence((last["high"] - last["low"]) / last["pred"]),
+        "model_version": meta["version"], "is_dummy": meta["trained_on"] == "practice",
     }
 
 
-def baseline_median(prices_last_7: list[float]) -> float:
-    """기준선: 직전 7거래일 가격의 중앙값 (평가 비교용)."""
-    s = sorted(prices_last_7)
-    n = len(s)
-    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-
-
 if __name__ == "__main__":
-    print(predict("2025-11-03"))
+    import json
+    print(json.dumps(forecast("2025-07-07"), ensure_ascii=False, indent=2))

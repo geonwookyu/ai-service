@@ -1,10 +1,11 @@
-# 농산물 구매 의사결정 도우미 (실증 품목: 배추)
+# 농산물 구매 최적화 AI Agent (실증: 김치 제조기업의 배추 구매)
 
-AI 서비스 사례 연구 1 · 기말 프로젝트 · 브로맨스 조
+AI 서비스 사례 연구 1 · 기말 프로젝트 · 팀 브로맨스
 
-> 서비스 정의와 추적표는 기획서 확정 후 `docs/추적표.md`에 채웁니다.
-> 지금 이 저장소는 **연습용(가짜) 데이터로 처음부터 끝까지 돌아가는 상태**입니다.
-> 역할별 할 일 → `docs/시작가이드.md` · 서버 기능 → `docs/서버_API_명세.md` · 테스트 → `docs/테스트_매뉴얼.md`
+> 가격을 예측하고, 언제 얼마나 살지 계산하고, 근거를 보고서로 남깁니다. **숫자는 코드가, 설명은 LLM이, 결정은 사람이.**
+> 지금 이 저장소는 **실데이터**(가락시장 배추 상품 일별 가격 + 해남 기상, 2023-01~현재, 매일 자동 갱신)로 데모 D1~D7이 처음부터 끝까지 돌아가는 상태입니다.
+> 거래량 자료와 LLM 연결, 실제 근거 문서는 아직입니다.
+> [역할별 할 일](docs/시작가이드.md) · [추적표](docs/추적표.md) · [서버 API 명세](docs/서버_API_명세.md) · [테스트 매뉴얼](docs/테스트_매뉴얼.md)
 
 ---
 
@@ -12,139 +13,167 @@ AI 서비스 사례 연구 1 · 기말 프로젝트 · 브로맨스 조
 
 | 구분 | 기술 | 위치 |
 |---|---|---|
-| 프론트 | Streamlit (파이썬으로 만드는 화면) | `ui/app.py` |
-| 백엔드 | FastAPI | `app/main.py` |
+| 화면 | Streamlit (메뉴 = 데모 D1~D7), 디자인 `ui/market.css` | `ui/app.py` |
+| AI Agent 백엔드 | FastAPI | `app/` |
 | DB | SQLite (파일 하나, 설치 불필요) | `app/db.py` → `app.db` |
-| 예측 모델 | XGBoost | `ml/` |
-| 계산 규칙 | 파이썬 함수 + 설정 파일 | `logic/` |
-| 문서 검색 (RAG) | 간단 검색 → FAISS로 교체 예정 | `rag/` |
-| LLM | OpenAI 또는 로컬 (없어도 demo 모드로 동작) | `app/llm.py` |
-| 평가 | 기준선·GPT 단독 비교 | `eval/` |
+| S1 가격 예측 | XGBoost, 1~4주 뒤 | `ml/predict.py` |
+| S2 공급 위험 | 거래량 추세(없으면 가격 상승률) + 기상 규칙 | `ml/supply.py` |
+| S3 구매 최적화 | 선형계획법 (scipy) | `logic/optimize.py` |
+| S4 원가 | 산식 + 단가표 | `logic/cost.py` |
+| S5 보고서 | Agent + RAG + 수치 검증 + LLM | `app/agent.py`, `app/report.py`, `rag/` |
+| S6 성능 관리 | WAPE 감시, 재학습, 모델 저장소 | `ml/monitor.py`, `ml/models/` |
+| C7 승인·거절 | 승인 게이트, 거절 규칙, 호출 로그 | `app/main.py`, `app/agent.py` |
+| 데이터 | KAMIS 가락시장 경락가 + 기상청 해남 관측, 매일 갱신 | `data/update_live.py`, `data/processed/train.csv` |
+| 평가 | M1~M4 | `eval/` |
 
 ```
-화면(ui) → 서버(app) → 예측(ml) / 계산(logic) / 검색(rag) → LLM은 설명 문장만 → 사람이 승인 → DB에 기록
+화면(ui) → Agent(app) → 도구 호출(코드): 예측 → 공급 위험 → 최적화 → 원가 → 근거 검색
+                      → LLM은 설명 문장만 → 수치 검증 → 승인 대기 → 담당자 승인 → DB 기록
 ```
 
 ## 2. 폴더
 
 ```
 agri-buy-advisor/
-├─ app/        서버, DB, LLM 호출, 입력·출력 형식       (백엔드)
-├─ logic/      구매 수량 계산 규칙                      (백엔드)
-├─ ui/         화면                                    (프론트)
-├─ data/       데이터 받기·정리, 연습용 데이터 생성       (프론트)
-├─ ml/         가격 예측 모델                          (AI)
-├─ rag/        근거 문서 검색, 문서 기반 답변             (AI)
+├─ app/        Agent, 보고서·수치 검증, 도구 연결, API, DB, LLM 호출   (C5, C7)
+├─ ml/         가격 예측, 공급 위험, 감시·재학습                      (C1, C2, C6)
+│  └─ models/  모델 저장소 (버전별, 실행하면 생김)
+├─ logic/      구매 최적화, 원가, 규칙·가상 공장 값(rules.yaml)         (C3, C4)
+├─ rag/        근거 문서 검색, 문서 기반 답변                          (C5)
 │  └─ docs/    검색할 자료 넣는 곳
-├─ eval/       평가: 기준선·GPT 단독 비교, 비용 비교      (팀장)
-└─ docs/       추적표, 함수 약속, 시작 가이드             (팀장)
+├─ data/       주간 시세 읽기, 연습용 데이터 생성, 수집 예시            (C1)
+├─ ui/         화면                                                   (C5)
+├─ eval/       M1~M4 평가                                             (각 담당)
+└─ docs/       추적표, API 명세, 테스트 매뉴얼, 시작 가이드
 ```
 
 ## 3. 실행 방법 (Windows PowerShell 기준)
 
 ```powershell
 # 0) 코드 받기
-git clone <저장소 주소>
-cd agri-buy-advisor      # 받은 저장소 폴더로 이동 (저장소 이름과 같음)
+git clone https://github.com/geonwookyu/ai-service.git
+cd ai-service
 
 # 1) 가상환경 (수업 때 만든 Python 3.11 환경을 써도 됩니다)
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# 2) 설정 파일 만들기 (처음 한 번)
+# 2) 설정 파일 (처음 한 번). 키가 없어도 LLM_PROVIDER=demo 그대로 두면 전체가 돌아갑니다
 copy .env.example .env
-#    → 키가 없어도 LLM_PROVIDER=demo 그대로 두면 전체가 돌아갑니다
 
-# 3) 연습용 데이터 만들고 모델 학습 (처음 한 번, 진짜 데이터가 생기면 다시)
-python -m data.make_practice_data
-python -m ml.train
+# 3) 모델 학습 (처음 한 번, 데이터가 바뀌면 다시). 실데이터 data/processed/train.csv 를 자동으로 씀
+python -m ml.train          # 2025-06-30 까지 학습 → 2025년 7월 이후(여름 급등기 포함)를 평가·감시에 사용
 
-# 4) 서버 켜기 (창 1)
+# (선택) 최신 시세·기상으로 갱신: 자세한 내용은 data/README.md
+pip install -r data/requirements-update.txt
+python -m data.update_live
+
+# 4) 서버 켜기 (창 1) → http://localhost:8000/docs 에서 API 직접 실행
 uvicorn app.main:app --reload --port 8000
-#    → http://localhost:8000/docs 에서 API 직접 실행 가능
 
 # 5) 화면 켜기 (창 2, 가상환경 활성화 후)
 streamlit run ui/app.py
 ```
 
-각 기능만 따로 확인할 때:
+각 기능만 따로 확인할 때 (서버 없이):
 ```powershell
-python -m ml.predict        # 예측
-python -m logic.advise      # 구매 수량 계산
-python -m rag.search        # 문서 검색 (근거 없으면 0건)
-python -m rag.ask           # 문서 근거 답변
-python -m eval.m_prediction # 예측 오차 비교표
-python -m eval.m_cost       # 구매 총비용 비교
+python -m ml.predict          # S1 4주 예측
+python -m ml.supply           # S2 공급 위험
+python -m logic.optimize      # S3 구매 최적화
+python -m logic.cost          # S4 원가
+python -m rag.search          # S5 근거 검색 (근거 없으면 0건)
+python -m ml.monitor          # S6 감시 → 재학습 (끝나면 python -m ml.train 으로 원래 모델 복구)
+python -m eval.m1_prediction  # M1 예측 오차
+python -m eval.m2_supply      # M2 경보 재현율
+python -m eval.m3_cost        # M3 구매비용 절감률
+python -m eval.m4_report      # M4 수치 일치율·출처 표시율, 거절 비율
 ```
 
-## 4. 서버 기능 (API)
+## 4. 서버 기능 (API) - 기획서 11쪽
 
-| 엔드포인트 | 하는 일 | 숫자를 만드는 곳 | LLM |
-|---|---|---|---|
-| `POST /predict` | 7일 뒤 가격 예측 + 범위 | `ml/` 예측 모델 | 없음 |
-| `GET /prices` | 기준일까지 최근 가격 (그래프용) | `data/` | 없음 |
-| `POST /advise` | 예측 → 수량 계산 → 원인 자료 검색 → 보고서 문장 → 숫자 검증 → 승인 대기로 저장 | `ml/` + `logic/` | 보고서 문장만 |
-| `POST /approve` | 담당자 승인/반려 (한 번만 가능) | - | 없음 |
-| `GET /history` | 제안·승인 이력 | DB | 없음 |
-| `POST /ask` | 자료 근거로 답하기, 근거 없으면 거절 | `rag/` 검색 | 답변 문장만 |
-| `GET /cost` | LLM 요청 1건당 평균 비용 | DB | 없음 |
+| ID | 엔드포인트 | 하는 일 |
+|---|---|---|
+| C1 | `POST /data/sync`, `GET /prices` | 데이터 점검, 그래프용 시세 |
+| S1 | `POST /forecast/price` | 1~4주 뒤 가격과 구간 |
+| S2 | `POST /forecast/supply` | 공급 위험 등급과 이유 |
+| S3 | `POST /optimize/purchase` | 비용 최소 주차별 구매량 |
+| S4 | `POST /simulate/cost` | 낙관·기준·비관 원가와 이익률 |
+| S5 | `POST /rag/search`, `/agent/chat`, `/report` | 근거 검색, 질문 응답, 출처 달린 보고서 |
+| S6 | `GET /monitor/metrics`, `POST /model/retrain`, `GET /model/events` | 오차 감시, 재학습, 이력 |
+| C7 | `POST /approval/{plan_id}`, `GET /history` | 승인·반려, 이력 |
+| A3 | `GET /cost` | LLM 요청 1건당 비용 |
 
-**안전장치:** 근거 없으면 거절 · 승인 전에는 확정 안 됨 · 보고서 숫자가 계산 결과와 다르면 정해진 문장으로 대체 · LLM 오류 시에도 서버는 계속 동작 · 데이터 부족·잘못된 입력은 오류 메시지로 안내
+**안전장치 (기획서 12쪽):** 데이터 누락 시 예측 중단·결측 구간 표시 · 신뢰도 낮으면 비관 시나리오 안내 · 최적화 해가 없으면 풀어야 할 조건 반환 · 근거 없으면 "근거 없음" · 도구 결과에 없는 숫자는 차단 후 최대 2회 재생성 · 범위 밖·미지원 품목 거절 · 승인 전 확정 차단 · 모든 호출·승인 기록
 
-- 요청·응답 예시, 오류 코드 → **[`docs/서버_API_명세.md`](docs/서버_API_명세.md)**
-- 서버를 켜면 `http://localhost:8000/docs` 에서 바로 실행해 볼 수 있습니다
+요청·응답 예시와 오류 코드 → [`docs/서버_API_명세.md`](docs/서버_API_명세.md)
 
 ## 5. 테스트
 
-**[`docs/테스트_매뉴얼.md`](docs/테스트_매뉴얼.md)** 순서대로 진행하고, 결과(✅/❌)를 단톡방에 공유합니다.
+[`docs/테스트_매뉴얼.md`](docs/테스트_매뉴얼.md) 순서대로 진행하고 결과(✅/❌)를 단톡방에 공유합니다.
 
 | 단계 | 내용 |
 |---|---|
-| 1. 기능별 | 서버 없이 `python -m ...` 로 예측·계산·검색·평가 각각 확인 |
-| 2. API | `/docs` 화면에서 7개 API 실행 |
-| 3. 실패·안전장치 | 근거 없음 거절, 데이터 부족, 잘못된 입력, 중복 승인, LLM 오류 대체 |
-| 4. 화면 | 탭 3개 동작, 승인 이력, 서버가 꺼졌을 때 |
-| 5. 제출 전 | 진짜 데이터로 바꾼 뒤 다시 확인 |
+| 1. 기능별 | 서버 없이 S1~S6 각각 |
+| 2. 평가 | M1~M4 스크립트 |
+| 3. API | `/docs` 화면에서 전체 API |
+| 4. 실패·안전장치 | 데이터 누락, 해 없음, 단가 누락, 거절, 중복 승인, LLM 오류 대체 |
+| 5. 화면 | D1~D7 메뉴 = 데모 리허설 |
+| 6. 제출 전 | 최신 데이터·거래량·근거 문서 반영 후 다시 확인 |
+
+### 실데이터 평가 결과 (2026-12-11 기준, 학습 마감 2025-06-30, 테스트 2025-07 ~ 2026-11)
+
+- **M1 가격 예측:** 4주 뒤 WAPE 우리 모델 29.6% vs 직전 가격 유지 26.5% → **아직 기준선보다 나쁨** (C1 개선 과제: 거래량 추가, 입력값 조정)
+- **M2 공급 경보:** 재현율 40%, 정밀도 22% (거래량 없이 가격·기상으로 판단한 값)
+- **M3 구매비용:** 20주 백테스트 절감률 4.6% (구매비 + 보관비, 남은 재고는 마지막 주 시세로 차감)
+- **M4 보고서:** 수치 일치율 100%, 출처 표시율 100%, 범위 밖 질문 거절 100% (LLM 미연결 상태, 정해진 문장 틀 기준)
 
 ## 6. 함께 지킬 규칙
 
-1. **자기 폴더에서만 작업**합니다. 다른 폴더를 고쳐야 하면 담당자에게 먼저 말합니다.
-2. 함수 이름과 입력·출력 형식은 `docs/인터페이스.md`를 지킵니다.
+1. **자기 구성 요소 파일 위주로 작업**합니다. 다른 사람 파일을 고쳐야 하면 담당자에게 먼저 말합니다.
+2. 함수 이름과 반환 형식은 `docs/인터페이스.md`를 지킵니다.
 3. **숫자는 코드가, 문장은 LLM이.** LLM에게 계산이나 예측을 시키지 않습니다.
 4. **API 키는 `.env`에만.** 코드나 GitHub에 올리지 않습니다.
 5. AI 도구로 코드를 짜도 되지만, **자기 코드는 직접 설명할 수 있어야** 합니다 (평가 기준).
-6. 파일 맨 위 주석에 **담당자와 코드 출처**를 적습니다.
+6. 파일 맨 위 주석에 **구성 요소 ID(C1~C7)와 코드 출처**를 적습니다.
 
 ## 7. 코드 출처 (제출 시 필수)
 
-| 파일 | 출처 | 담당 |
-|---|---|---|
-| `app/*` | 직접 작성 (서버 구조는 수업 24-2 참고) | 백엔드 |
-| `logic/advise.py`, `logic/rules.yaml` | 직접 작성 | 백엔드 |
-| `ui/app.py` | 직접 작성 | 프론트 |
-| `data/*` | 직접 작성 | 프론트 |
-| `ml/train.py` | 수업 9차시 XGBoost 코드 기반 확장 | AI |
-| `ml/features.py`, `ml/predict.py` | 직접 작성 | AI |
-| `rag/search.py` | 직접 작성 (수업 17-2·18-2 내용을 TF-IDF로 구현) | AI |
-| `rag/ask.py` | 직접 작성 (프롬프트 구조 수업 13차시 참고) | AI |
-| `eval/*` | 직접 작성 | 팀장 |
-| 외부 오픈소스 | FastAPI, Streamlit, XGBoost, scikit-learn, pandas, OpenAI SDK | |
+| 파일 | 구성 요소 | 출처 | 담당 |
+|---|---|---|---|
+| `data/build_train.py`, `data/update_live.py`, `data/install_daily.ps1` | C1 | 직접 작성 (Codex 보조) | 프론트·데이터 (karo-oo) |
+| `data/prices.py`, `data/make_practice_data.py` | C1 | 직접 작성 | |
+| `ml/features.py`, `ml/predict.py` | C1 | 직접 작성 | |
+| `ml/train.py` | C1, C6 | 수업 9차시 XGBoost 코드 기반 확장 | |
+| `ml/supply.py` | C2 | 직접 작성 | |
+| `ml/monitor.py` | C6 | 직접 작성 | |
+| `logic/optimize.py` | C3 | 직접 작성 (scipy linprog 사용) | |
+| `logic/cost.py`, `logic/rules.yaml` | C4 | 직접 작성 | |
+| `app/agent.py`, `app/tools.py`, `app/report.py` | C5 | 직접 작성 | |
+| `app/main.py`, `app/db.py`, `app/schemas.py` | C5, C7 | 직접 작성 (서버 구조는 수업 24-2 참고) | |
+| `app/llm.py`, `rag/ask.py` | C5 | 직접 작성 (프롬프트 구조 수업 13차시 참고) | |
+| `rag/search.py` | C5 | 직접 작성 (수업 17-2·18-2 내용을 TF-IDF로 구현) | |
+| `ui/app.py`, `ui/market.css` | C5 | 직접 작성 (Codex·Claude 보조) | 프론트 (karo-oo) 디자인, 백엔드 기능 연결 |
+| `eval/*` | M1~M4 | 직접 작성 | |
+| 외부 오픈소스 | | FastAPI, Streamlit, XGBoost, scikit-learn, scipy, pandas, OpenAI SDK | |
 
 예시 코드는 백엔드 담당이 처음 작성했고, 각 담당자가 이어서 수정·설명합니다. 담당자 이름은 확정 후 채웁니다.
 
 ## 8. 제출 전 점검
-- [ ] 진짜 데이터(`data/processed/train.csv`)로 다시 학습 → 화면의 "연습용" 경고가 사라짐
-- [ ] `rag/docs/_예시_가짜자료.md` 삭제
-- [ ] `eval/` 결과를 진짜 데이터로 다시 뽑기, GPT 단독 결과 채우기
+- [ ] 최신 데이터로 갱신(`python -m data.update_live`) 후 `python -m ml.train`
+- [ ] (가능하면) 농넷 거래량 주간 집계를 `data/processed/weekly.csv`로 추가 → 공급 위험이 거래량으로 판단
+- [ ] `rag/docs/_예시_가짜자료.md` 삭제, 실제 관측월보·뉴스 요약 넣기
+- [ ] M1~M4를 실제 데이터로 다시 실행, GPT 단독 결과 채우기
+- [ ] 기획서의 MVP 단순화 항목(`docs/추적표.md` 아래 표)을 제출 문서에도 밝히기
 - [ ] `.env`가 GitHub에 없는지 확인
 
 ## 9. 일정
 
 | 날짜 | 할 일 |
 |---|---|
-| 12/10 (수) | 각자 기능이 가짜 데이터라도 자기 폴더에서 동작 |
-| 12/13 (토) | 처음부터 끝까지 연결 테스트 |
-| 12/14 (일) | 코드 설명회 (각자 3분) |
-| 12/16 (화) | 평가 결과 정리 |
+| 12/11 (금) | 실제 주간 데이터(`weekly.csv`) 반영, 각자 자기 구성 요소 실행 확인 |
+| 12/13 (일) | 처음부터 끝까지 연결 테스트 = 데모 D1~D7 리허설 |
+| 12/14 (월) | 코드 설명회 (각자 3분) |
+| 12/16 (수) | M1~M4 결과 정리, 데모 영상 녹화 |
+| 12/18 (금) | 문서·README·코드 출처 마무리 |
 | 12/19 (토) 23:59 | 제출 |

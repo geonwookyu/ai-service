@@ -1,8 +1,27 @@
-# 구매 계산 규칙 (예시 값 - 팀에서 확정하세요)
-max_stock_days: 10         # 보관 한도: 사용량 기준 며칠분까지 보관 가능한가
-rise_threshold_pct: 5      # 7일 뒤 몇 % 이상 오르면 "미리 구매"로 볼 것인가
-extra_days_when_rise: 3    # 오를 때 이번 주 사용량에 며칠분을 더 살 것인가
+# 규칙과 가상 회사 정보 (모두 예시 값 - 팀에서 확정하세요)
+# MVP에서는 실제 고객사 데이터가 없으므로 "가상 김치 공장"을 가정합니다 (기획서 20쪽: 재고·생산계획·원가 = 가상 데이터)
 
-# 비용 비교(eval/m_cost.py)에 쓰는 값 (예시 값 - 팀에서 확정하세요)
-holding_cost_won_per_kg_day: 3      # 1kg을 하루 보관하는 비용 (냉장 창고비 등)
-shortage_premium_pct: 20            # 재고가 모자라 급하게 살 때 더 내는 비율 (%)
+# S2 공급 위험 규칙 (ml/supply.py)
+supply:
+  drop_high_pct: 30      # 최근 2주 거래량이 이전 4주 평균보다 30% 이상 줄면 +2점
+  drop_mid_pct: 15       # 15% 이상 줄면 +1점
+  heat_temp_c: 28        # 주평균 기온이 이 값 이상이면 폭염 +1점
+  rain2_mm: 200          # 최근 2주 강수량이 이 값 이상이면 폭우 +1점
+  # 거래량 자료가 없을 때 (가락시장 일별 데이터 등): 가격 상승률로 대신 판단
+  price_rise_high_pct: 20  # 최근 2주 평균가가 이전 4주 평균보다 20% 이상 오르면 +2점
+  price_rise_mid_pct: 10   # 10% 이상이면 +1점
+  # 합계 2점 이상 = 높음, 1점 = 보통, 0점 = 낮음
+
+# S3 구매 최적화 (logic/optimize.py) - 가상 김치 공장
+company:
+  weekly_need_kg: 10000          # 주간 배추 필요량 (생산계획) - 기획서의 "매주 10톤" 가정
+  stock_kg: 3000                 # 현재 재고
+  max_storage_kg: 25000          # 저장 한도 (냉장 창고)
+  holding_won_per_kg_week: 25    # 1kg을 1주 보관하는 비용 (저장비 + 품질 손실)
+  safety_stock_kg: 0             # 주말마다 최소로 남겨 둘 재고
+
+# S4 원가 시뮬레이션 (logic/cost.py) - 단가표
+cost_table:
+  cabbage_kg_per_kimchi_kg: 1.5     # 김치 1kg을 만드는 데 드는 배추(kg) - 절임 손실 포함
+  other_cost_won_per_kimchi_kg: 3800  # 배추 외 원가 (양념, 인건비, 포장 등) 원/kg - 평소 배추값(약 1,100원/kg)일 때 배추가 원가의 약 30%가 되도록 가정
+  delivery_price_won_per_kimchi_kg: 6000  # 납품 단가 원/kg (계약으로 고정) - 대형마트 소매가(약 8,300원/kg)보다 낮게 가정
