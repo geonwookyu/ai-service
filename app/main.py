@@ -1,127 +1,161 @@
-"""FastAPI 서버: 각 기능을 API로 묶고, 순서대로 연결합니다. (담당: 백엔드 / 수업 24-2 구조 참고, 직접 작성)
+"""FastAPI 서버 = AI Agent 백엔드. 기획서 11쪽 "도구 계약과 API 목록"을 그대로 구현합니다. (예시 작성: 백엔드)
 
 실행:  uvicorn app.main:app --reload --port 8000
 문서:  http://localhost:8000/docs   (API 목록 = 제출 문서에 캡처로 사용 가능)
 
-역할 분담 원칙 (평가 기준 B2)
-  - 숫자(예측, 수량, 비용)는 ml/ 과 logic/ 의 코드가 만든다
-  - LLM은 그 숫자를 "인용"해서 설명 문장만 쓴다
-  - 최종 결정은 사람이 /approve 로 한다
+역할 분담 (평가 기준 B2): 숫자는 코드(ml/, logic/)가, 설명은 LLM이, 확정은 사람이(/approval) 합니다.
 """
-import re
 import time
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 
-from app import db, llm
-from app.schemas import (AdviseRequest, AdviseResponse, ApproveRequest, AskRequest, AskResponse,
-                         PredictRequest, PredictResponse)
-from logic.advise import calc_quantity
-from ml.predict import predict
-from rag.ask import ask as rag_ask
+from app import db, tools
+from app.agent import chat
+from app.report import make_report
+from app.schemas import (ApprovalRequest, ChatRequest, CostRequest, ForecastRequest, OptimizeRequest,
+                         RagRequest, ReportRequest, RetrainRequest, SupplyRequest)
+from data import prices
+from data.prices import DataMissingError
+from logic.cost import MissingPriceError
+from logic.optimize import InfeasibleError
+from ml import monitor
 from rag.search import search
 
-app = FastAPI(title="농산물 구매 의사결정 도우미 API (실증: 배추)", version="0.1.0")
+app = FastAPI(title="농산물 구매 최적화 AI Agent API (실증: 배추)", version="0.2.0")
 db.init_db()
 
 
 @app.middleware("http")
-async def timing(request: Request, call_next):
-    """모든 요청의 처리 시간을 헤더에 남김 (운영 지표)."""
+async def log_calls(request: Request, call_next):
+    """모든 호출을 api_log 에 기록하고, 처리 시간을 헤더에 남김."""
     start = time.time()
     resp = await call_next(request)
-    resp.headers["X-Process-Time-ms"] = str(int((time.time() - start) * 1000))
+    ms = int((time.time() - start) * 1000)
+    resp.headers["X-Process-Time-ms"] = str(ms)
+    if not request.url.path.startswith(("/docs", "/openapi")):
+        db.log_api(request.method, request.url.path, resp.status_code, ms)
     return resp
 
 
-@app.post("/predict", response_model=PredictResponse, summary="7일 뒤 가격 예측")
-def api_predict(req: PredictRequest):
-    try:
-        return predict(req.base_date)
-    except Exception as e:  # 오류 처리: 데이터가 없거나 날짜가 잘못된 경우
-        raise HTTPException(status_code=422, detail=f"예측할 수 없습니다: {e}")
+# ---------- 실패 처리: 오류 종류별로 이유를 알려 줌 (기획서 12쪽) ----------
+@app.exception_handler(DataMissingError)
+def _missing(_, e):
+    return JSONResponse(status_code=422, content={"detail": str(e), "type": "data_missing"})
 
 
-@app.get("/prices", summary="기준일까지 최근 가격 (화면 그래프용, DB·파일 조회)")
-def api_prices(base_date: str, days: int = 30):
-    from data import prices
-    try:
-        return {"is_practice": prices.is_practice(), "rows": prices.recent(base_date, days)}
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+@app.exception_handler(InfeasibleError)
+def _infeasible(_, e):
+    return JSONResponse(status_code=422, content={"detail": str(e), "type": "infeasible", "relax": e.relax})
 
 
-@app.post("/ask", response_model=AskResponse, summary="자료 근거로 질문에 답하기 (근거 없으면 거절)")
-def api_ask(req: AskRequest):
-    return rag_ask(req.question)
+@app.exception_handler(MissingPriceError)
+def _no_price(_, e):
+    return JSONResponse(status_code=422, content={"detail": str(e), "type": "missing_price", "missing": e.missing})
 
 
-def _template_report(p: dict, calc: dict) -> str:
-    """LLM 없이도 나오는 기본 보고서 문장 (demo 모드, LLM 오류 시 사용)."""
-    return (f"7일 뒤 가격은 {p['pred']:,.0f}원/kg(범위 {p['low']:,.0f}~{p['high']:,.0f})으로 "
-            f"현재 {p['current_price']:,.0f}원/kg 대비 {calc['rise_pct']}% 변동이 예상됩니다. "
-            f"제안 구매량은 {calc['qty_kg']:,.0f}kg, 예상 비용은 {calc['cost_won']:,.0f}원입니다. "
-            f"최종 구매는 담당자 승인 후 확정됩니다.")
+@app.exception_handler(FileNotFoundError)
+def _no_file(_, e):
+    return JSONResponse(status_code=503, content={"detail": str(e), "type": "not_ready"})
 
 
-def _numbers_ok(text: str, allowed: set[str]) -> bool:
-    """LLM 문장 속 숫자가 모두 도구 결과에 있는 숫자인지 검사 (숫자 검증 안전장치)."""
-    found = {n.replace(",", "") for n in re.findall(r"\d[\d,]*\.?\d*", text)}
-    return found <= allowed
+@app.exception_handler(ValueError)
+def _bad_value(_, e):
+    return JSONResponse(status_code=422, content={"detail": str(e), "type": "bad_request"})
 
 
-@app.post("/advise", response_model=AdviseResponse, summary="구매 제안 (예측 → 계산 → 근거 → 설명)")
-def api_advise(req: AdviseRequest):
-    # 1) 예측 (코드) - 데이터가 없으면 제안을 만들지 않고 이유를 돌려줌 (오류 처리)
-    try:
-        p = predict(req.base_date)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"예측할 수 없어 제안을 만들지 않았습니다: {e}")
-    # 2) 수량·비용 계산 (코드)
-    calc = calc_quantity(p, req.stock_kg, req.weekly_usage_kg)
-    # 3) 근거 검색 (코드)
-    hits = search("배추 가격 변동 원인 출하 수급")
-    evidence = [{k: h[k] for k in ("title", "source", "date", "snippet")} for h in hits]
-    # 4) 설명 문장 (LLM) - 도구 결과의 숫자만 인용
-    numbers = {
-        "현재가": p["current_price"], "예측가": p["pred"], "하한": p["low"], "상한": p["high"],
-        "변동률": calc["rise_pct"], "구매량kg": calc["qty_kg"], "비용원": calc["cost_won"],
-    }
-    allowed = {str(v).replace(",", "") for v in numbers.values()}
-    allowed |= {f"{v:,.0f}".replace(",", "") for v in numbers.values()}
-    allowed |= {str(int(v)) for v in numbers.values() if float(v).is_integer()} | {"7"}
-    user_msg = (f"[숫자]\n{numbers}\n[계산 이유]\n{calc['reasons']}\n"
-                f"[자료]\n" + "\n".join(e["snippet"] for e in evidence) +
-                "\n위 숫자와 자료만 사용해서 구매 담당자가 팀장에게 보고할 3문장 요약을 써라.")
-    report = llm.generate("너는 구매 보고서 작성 도우미다. 주어진 숫자 외의 숫자는 절대 쓰지 마라.",
-                          user_msg, purpose="advise_report")
-    if not report or not _numbers_ok(report, allowed):
-        report = _template_report(p, calc)  # 숫자가 다르면 정해진 틀로 대체
-
-    reasons = calc["reasons"] + ([] if evidence else ["가격 변동 원인 자료를 찾지 못했습니다 (근거 없음)"])
-    payload = {"prediction": p, "qty_kg": calc["qty_kg"], "cost_won": calc["cost_won"],
-               "reasons": reasons, "evidence": evidence, "report": report,
-               "confidence": calc["confidence"]}
-    pid = db.save_proposal(payload)
-    return {"proposal_id": pid, **payload, "needs_review": True, "status": "pending"}
+def _company(req) -> dict:
+    keys = ("stock_kg", "weekly_need_kg", "max_storage_kg", "holding_won_per_kg_week", "safety_stock_kg")
+    return {k: getattr(req, k) for k in keys}
 
 
-@app.post("/approve", summary="담당자 승인/반려 (사람 확인 단계)")
-def api_approve(req: ApproveRequest):
-    prop = db.get_proposal(req.proposal_id)
-    if not prop:
-        raise HTTPException(status_code=404, detail="해당 제안이 없습니다.")
-    if prop["status"] != "pending":  # 한 번 결정된 제안은 다시 바꾸지 않음 (이력 보존)
-        raise HTTPException(status_code=409, detail=f"이미 처리된 제안입니다 (현재 상태: {prop['status']}).")
-    db.decide(req.proposal_id, req.decision, req.approver, req.comment)
-    return {"proposal_id": req.proposal_id, "status": req.decision}
+# ---------- C1 데이터·가격 예측 (S1) ----------
+@app.post("/data/sync", summary="C1 데이터 다시 읽기·결측 점검 (MVP: 수집된 파일 기준)")
+def api_sync():
+    return prices.summary()
 
 
-@app.get("/history", summary="제안·승인 이력")
+@app.get("/prices", summary="기준 주까지 최근 시세 (화면 그래프용)")
+def api_prices(base_date: str, weeks: int = 26):
+    return {"is_practice": prices.is_practice(), "rows": prices.recent(base_date, weeks)}
+
+
+@app.post("/forecast/price", summary="S1 가격 예측: 1~4주 뒤 주간 도매가와 구간")
+def api_forecast(req: ForecastRequest):
+    return tools.price_forecast(req.base_date, req.weeks, req.item)
+
+
+# ---------- C2 공급 위험 (S2) ----------
+@app.post("/forecast/supply", summary="S2 공급 위험 경보: 거래량 추세·기상 규칙으로 등급")
+def api_supply(req: SupplyRequest):
+    return tools.supply(req.base_date, req.item)
+
+
+# ---------- C3 구매 최적화 (S3), C4 원가 (S4) ----------
+@app.post("/optimize/purchase", summary="S3 구매 최적화: 비용 최소 주차별 구매량 (선형계획법)")
+def api_optimize(req: OptimizeRequest):
+    return tools.purchase_plan(req.base_date, scenario=req.scenario, **_company(req))
+
+
+@app.post("/simulate/cost", summary="S4 원가 시뮬레이션: 낙관·기준·비관 원가와 이익률")
+def api_cost_sim(req: CostRequest):
+    override = {k: getattr(req, k) for k in ("cabbage_kg_per_kimchi_kg", "other_cost_won_per_kimchi_kg",
+                                              "delivery_price_won_per_kimchi_kg")}
+    return tools.cost_simulation(req.base_date, table_override=override, **_company(req))
+
+
+# ---------- C5 RAG·Agent·보고서 (S5) ----------
+@app.post("/rag/search", summary="S5 근거 문서 검색 (근거 없으면 빈 목록)")
+def api_rag(req: RagRequest):
+    hits = search(req.query)
+    return {"found": bool(hits), "hits": hits}
+
+
+@app.post("/agent/chat", summary="S5 Agent: 질문 해석 → 도구 호출 → 설명 (범위 밖이면 거절)")
+def api_chat(req: ChatRequest):
+    return chat(req.message, req.base_date, **_company(req))
+
+
+@app.post("/report", summary="S5 구매전략 보고서 (수치 검증 → 승인 대기로 저장)")
+def api_report(req: ReportRequest):
+    return make_report(req.base_date, **_company(req))
+
+
+# ---------- C6 감시·재학습 (S6) ----------
+@app.get("/monitor/metrics", summary="S6 최근 8주 예측 오차(WAPE)와 기준 초과 여부")
+def api_metrics(base_date: str = "2025-08-25"):
+    return monitor.metrics(base_date)
+
+
+@app.post("/model/retrain", summary="S6 재학습: 새 모델이 더 좋을 때만 교체")
+def api_retrain(req: RetrainRequest):
+    r = monitor.retrain(req.base_date)
+    db.log_model_event(r)
+    return r
+
+
+@app.get("/model/events", summary="S6 재학습 이력")
+def api_model_events():
+    return db.model_events()
+
+
+# ---------- C7 승인 게이트 ----------
+@app.post("/approval/{plan_id}", summary="C7 담당자 승인·반려 (승인 전에는 확정되지 않음)")
+def api_approval(plan_id: int, req: ApprovalRequest):
+    plan = db.get_plan(plan_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail="해당 구매 계획이 없습니다.")
+    if plan["status"] != "pending":
+        raise HTTPException(status_code=409, detail=f"이미 처리된 계획입니다 (현재 상태: {plan['status']}).")
+    db.decide(plan_id, req.decision, req.approver, req.comment)
+    return {"plan_id": plan_id, "status": req.decision}
+
+
+@app.get("/history", summary="C7 구매 계획·승인 이력")
 def api_history():
     return db.history()
 
 
-@app.get("/cost", summary="LLM 요청 1건당 평균 비용 (평가용)")
+@app.get("/cost", summary="LLM 요청 1건당 평균 비용 (A3 평가용)")
 def api_cost():
     return db.cost_summary()

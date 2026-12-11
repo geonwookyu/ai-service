@@ -1,42 +1,44 @@
-"""입력값(X)과 정답(y) 만들기. 학습(train.py)과 예측(predict.py)이 같은 함수를 씁니다.
-(담당: AI / 예시 작성: 백엔드)
+"""입력값(X)과 정답(y) 만들기 - 주 단위. 학습·예측·감시가 같은 함수를 씁니다. (C1 / 예시 작성: 백엔드)
 
-중요: 기준일 d 의 입력값은 "d 까지의 정보만" 써야 합니다. 미래 정보를 쓰면 성능이 부풀려집니다.
+중요: 기준 주 t 의 입력값은 "t 주까지의 정보만" 씁니다. 미래 정보를 쓰면 성능이 부풀려집니다.
+정답: h주 뒤 가격의 "변화 비율" log(가격[t+h] / 가격[t])  → 가격 수준이 처음 보는 높이여도 예측이 덜 무너짐
 """
+import numpy as np
 import pandas as pd
 
-HORIZON_DAYS = 7
+HORIZONS = [1, 2, 3, 4]   # 1~4주 뒤
 
 FEATURES = [
-    "price",            # 기준일 가격
-    "lag1", "lag7", "lag14",   # 1·7·14일 전 가격
-    "ma7", "ma28",      # 최근 7일·28일 평균
-    "chg7",             # 지난 1주 변화율
-    "temp_lag14",       # 2주 전 기온 (산지 날씨가 늦게 가격에 반영된다는 가정)
-    "rain7_lag14",      # 2~3주 전 일주일 누적 강수
-    "days_to_holiday",  # 명절까지 남은 일수
-    "month",
+    "price", "lag1", "lag2", "lag4",      # 이번 주, 1·2·4주 전 가격
+    "ma4", "chg1", "chg4",                # 4주 평균, 1주·4주 변화율
+    "vol", "vol_chg1", "vol_ratio4",      # 거래량, 1주 변화율, 4주 평균 대비 비율
+    "temp", "temp_lag1", "heat2",         # 기온, 1주 전 기온, 최근 2주 폭염 정도(28℃ 초과분)
+    "rain2",                              # 최근 2주 강수량
+    "woy_sin", "woy_cos",                 # 계절 (몇째 주인지)
 ]
 
 
 def make_features(df: pd.DataFrame) -> pd.DataFrame:
-    """df: date, price, temp, rain, days_to_holiday (거래 없는 날은 빠져 있어도 됨)."""
-    d = df.set_index("date").sort_index()
-    # 달력 기준으로 하루 단위로 펼치고, 거래 없는 날은 직전 값으로 채움 (입력값 계산용)
-    full = d.asfreq("D").ffill()
-    f = pd.DataFrame(index=full.index)
-    f["price"] = full["price"]
-    f["lag1"] = full["price"].shift(1)
-    f["lag7"] = full["price"].shift(7)
-    f["lag14"] = full["price"].shift(14)
-    f["ma7"] = full["price"].rolling(7).mean()
-    f["ma28"] = full["price"].rolling(28).mean()
-    f["chg7"] = full["price"] / full["price"].shift(7) - 1
-    f["temp_lag14"] = full["temp"].shift(14)
-    f["rain7_lag14"] = full["rain"].rolling(7).sum().shift(14)
-    f["days_to_holiday"] = full["days_to_holiday"]
-    f["month"] = f.index.month
-    # 정답: 7일 뒤 "실제 거래가 있었던 날"의 가격만 사용 (채운 값은 정답으로 쓰지 않음)
-    f["y"] = d["price"].reindex(f.index + pd.Timedelta(days=HORIZON_DAYS)).values
-    f["is_trading_day"] = f.index.isin(d.index)
+    """df: week, price, volume_ton, temp, rain.  빠진 주는 빈칸으로 두고 계산 (채워 넣지 않음)."""
+    d = df.set_index("week").sort_index()
+    d = d.reindex(pd.date_range(d.index.min(), d.index.max(), freq="W-MON"))  # 빠진 주 = NaN
+    p, v = d["price"], d["volume_ton"]
+    f = pd.DataFrame(index=d.index)
+    f["price"] = p
+    f["lag1"], f["lag2"], f["lag4"] = p.shift(1), p.shift(2), p.shift(4)
+    f["ma4"] = p.rolling(4).mean()
+    f["chg1"] = p / p.shift(1) - 1
+    f["chg4"] = p / p.shift(4) - 1
+    f["vol"] = v
+    f["vol_chg1"] = v / v.shift(1) - 1
+    f["vol_ratio4"] = v / v.shift(1).rolling(4).mean()
+    f["temp"] = d["temp"]
+    f["temp_lag1"] = d["temp"].shift(1)
+    f["heat2"] = (d["temp"] - 28).clip(lower=0).rolling(2).sum()
+    f["rain2"] = d["rain"].rolling(2).sum()
+    woy = f.index.isocalendar().week.values.astype(float)
+    f["woy_sin"], f["woy_cos"] = np.sin(2 * np.pi * woy / 52), np.cos(2 * np.pi * woy / 52)
+    for h in HORIZONS:
+        f[f"y{h}"] = np.log(p.shift(-h) / p)           # 정답 (변화 비율)
+        f[f"actual{h}"] = p.shift(-h)                 # 실제 h주 뒤 가격 (평가용)
     return f

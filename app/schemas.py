@@ -1,67 +1,66 @@
-"""API 입력·출력 형식. 팀원들이 주고받는 "약속"입니다. 바꿀 때는 팀에 먼저 공유하세요.
-(담당: 백엔드 / 직접 작성)  자세한 설명은 docs/인터페이스.md
+"""API 입력 형식. 팀원들이 주고받는 "약속"입니다. 바꿀 때는 팀에 먼저 공유하세요.
+(C5·C7 / 예시 작성: 백엔드)  출력 형식과 예시는 docs/서버_API_명세.md
+기본값은 데모 장면에 맞춰 두었습니다 (기준일 2025-07-14 = 연습 데이터의 급등 직전 주).
 """
 from pydantic import BaseModel, Field
 
-
-# ---------- 예측 (ml/) ----------
-class PredictRequest(BaseModel):
-    base_date: str = Field(..., examples=["2025-11-03"], description="기준일 (YYYY-MM-DD)")
+DEMO_DATE = "2025-07-14"
 
 
-class PredictResponse(BaseModel):
-    base_date: str
-    target_date: str
-    current_price: float = Field(..., description="기준일 가격 (원/kg)")
-    pred: float = Field(..., description="7일 뒤 예측 가격 (원/kg)")
-    low: float = Field(..., description="예측 범위 하한")
-    high: float = Field(..., description="예측 범위 상한")
-    unit: str = "원/kg"
-    model_version: str
-    is_dummy: bool = Field(..., description="True 면 아직 가짜 값")
+class ForecastRequest(BaseModel):
+    item: str = Field("배추", description="품목 (MVP는 배추만 지원)")
+    base_date: str = Field(DEMO_DATE, description="기준일 (YYYY-MM-DD). 그 날이 속한 주가 기준 주")
+    weeks: int = Field(4, ge=1, le=4, description="몇 주 뒤까지 예측할지 (1~4)")
 
 
-# ---------- 구매 제안 (logic/ + ml/ + rag/) ----------
-class AdviseRequest(BaseModel):
-    base_date: str = Field(..., examples=["2025-11-03"])
-    stock_kg: float = Field(..., ge=0, description="현재 재고 (kg)")
-    weekly_usage_kg: float = Field(..., gt=0, description="주간 사용량 (kg)")
+class SupplyRequest(BaseModel):
+    item: str = "배추"
+    base_date: str = DEMO_DATE
 
 
-class Evidence(BaseModel):
-    title: str
-    source: str
-    date: str = ""
-    snippet: str = ""
+class CompanyInput(BaseModel):
+    """가상 김치 공장 정보. 비워 두면 logic/rules.yaml 의 company 값 사용."""
+    stock_kg: float | None = Field(None, ge=0, description="현재 재고 (kg)")
+    weekly_need_kg: float | None = Field(None, gt=0, description="주간 배추 필요량 (kg)")
+    max_storage_kg: float | None = Field(None, gt=0, description="저장 한도 (kg)")
+    holding_won_per_kg_week: float | None = Field(None, ge=0, description="1kg 1주 보관비 (원)")
+    safety_stock_kg: float | None = Field(None, ge=0, description="안전재고 (kg)")
 
 
-class AdviseResponse(BaseModel):
-    proposal_id: int
-    prediction: PredictResponse
-    qty_kg: float
-    cost_won: float
-    reasons: list[str]
-    evidence: list[Evidence]
-    report: str
-    confidence: str = Field(..., description="high | medium | low")
-    needs_review: bool = True
-    status: str = "pending"
+class OptimizeRequest(CompanyInput):
+    base_date: str = DEMO_DATE
+    scenario: str = Field("기준", pattern="^(낙관|기준|비관)$", description="어떤 예측가로 계획할지")
 
 
-class ApproveRequest(BaseModel):
-    proposal_id: int
-    decision: str = Field(..., pattern="^(approved|rejected)$")
+class CostRequest(CompanyInput):
+    base_date: str = DEMO_DATE
+    cabbage_kg_per_kimchi_kg: float | None = Field(None, description="김치 1kg 당 배추 투입량 (비우면 단가표)")
+    other_cost_won_per_kimchi_kg: float | None = Field(None, description="배추 외 원가 원/kg (비우면 단가표)")
+    delivery_price_won_per_kimchi_kg: float | None = Field(None, description="납품 단가 원/kg (비우면 단가표)")
+
+
+class ReportRequest(CompanyInput):
+    base_date: str = DEMO_DATE
+
+
+class RagRequest(BaseModel):
+    query: str = Field(..., examples=["배추 가격이 오르는 이유"])
+
+
+class ChatRequest(CompanyInput):
+    message: str = Field(..., examples=["다음 4주 배추 가격 어때?"])
+    base_date: str = Field(DEMO_DATE, description="메시지에 날짜가 없을 때 쓸 기준일")
+
+
+class MonitorQuery(BaseModel):
+    base_date: str = "2025-08-25"
+
+
+class RetrainRequest(BaseModel):
+    base_date: str = Field("2025-08-25", description="이 주까지의 데이터로 재학습 (최근 4주는 비교용)")
+
+
+class ApprovalRequest(BaseModel):
+    decision: str = Field(..., pattern="^(approved|rejected)$", description="approved 또는 rejected")
     approver: str = "구매 담당자"
     comment: str = ""
-
-
-# ---------- 문서 검색 질문 (rag/) ----------
-class AskRequest(BaseModel):
-    question: str = Field(..., examples=["이번 주 배추값이 왜 오르나요?"])
-
-
-class AskResponse(BaseModel):
-    answer: str
-    found: bool = Field(..., description="근거를 찾았는지. False 면 답하지 않음(거절)")
-    sources: list[Evidence]
-    is_dummy: bool

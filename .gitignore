@@ -22,7 +22,8 @@ rag/index/
 Thumbs.db
 
 # 각자 실행하면 다시 생기는 결과물 (python -m ml.train, eval 스크립트)
-ml/model.pkl
-ml/model_meta.json
-eval/prediction_results.csv
+ml/models/
 eval/golden_qa_run.csv
+
+.agents/
+.claude/
