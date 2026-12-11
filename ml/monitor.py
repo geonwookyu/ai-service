@@ -10,7 +10,7 @@
 import pandas as pd
 
 from data import prices
-from ml.features import FEATURES, make_features
+from ml.features import make_features
 from ml.predict import predict_rows
 from ml.train import load_model, set_current, train, wape
 
@@ -21,7 +21,7 @@ HOLDOUT_WEEKS = 4
 
 def _pairs(f, models, meta, start: pd.Timestamp, end: pd.Timestamp, base: pd.Timestamp):
     """정답 주가 (start, end] 안에 있고, 예측 시점이 base 이전인 (예측 시점, h) 쌍의 예측과 실제."""
-    origins = [o for o in f.index if o <= base and not f.loc[o, FEATURES].isna().any()]
+    origins = [o for o in f.index if o <= base and not f.loc[o, meta["features"]].isna().any()]
     rows = predict_rows(f, models, meta, origins)
     rows["target"] = rows["origin"] + pd.to_timedelta(rows["h"] * 7, unit="D")
     rows = rows[(rows["target"] > start) & (rows["target"] <= end)]
@@ -79,8 +79,8 @@ def retrain(base_date: str) -> dict:
 
 
 if __name__ == "__main__":
-    m = metrics("2025-08-25")
+    m = metrics("2025-11-24")
     print(f"[감시] {m['base_week']} 최근 {m['window_weeks']}주 WAPE {m['wape']:.1%} (기준 {m['threshold']:.0%}) → {m['status']}")
     if m["status"] == "기준 초과":
-        r = retrain("2025-08-25")
+        r = retrain("2025-11-24")
         print(f"[재학습] 비교 구간 {r['compare_weeks']}: 기존 {r['old_wape']:.1%} vs 새 모델 {r['new_wape']:.1%} → {r['decision']}")

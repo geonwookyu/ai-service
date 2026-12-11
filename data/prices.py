@@ -1,13 +1,19 @@
-"""주간 시세 데이터 읽기 (모델·서버·평가가 함께 씀). (C1 데이터 / 예시 작성: 백엔드)
+"""시세 데이터 읽기 (모델·서버·평가가 함께 씀). (C1 데이터 / 예시 작성: 백엔드, 실데이터 연결: 프론트·데이터)
 
-실제 데이터(data/processed/weekly.csv)가 있으면 그것을, 없으면 연습용(practice_weekly.csv)을 읽습니다.
+읽는 순서
+  1) data/processed/weekly.csv  주간 실데이터 (거래량 포함, 농넷 집계)
+  2) data/processed/train.csv   일별 실데이터 (가락시장 가격 + 해남 기상, data/update_live.py 가 매일 갱신)
+                                → 월요일 시작 주로 묶어 사용 (가격·기온 = 주 평균, 강수 = 주 합계)
+  3) data/processed/practice_weekly.csv  연습용
 """
 from pathlib import Path
 
 import pandas as pd
 
 PROCESSED = Path(__file__).resolve().parent / "processed"
-REAL = PROCESSED / "weekly.csv"
+WEEKLY = PROCESSED / "weekly.csv"         # 주간 실데이터 (거래량 포함)
+DAILY = PROCESSED / "train.csv"           # 일별 실데이터 (update_live.py 가 갱신)
+REAL = DAILY                              # update_live.py 호환용 이름
 PRACTICE = PROCESSED / "practice_weekly.csv"
 SUPPORTED_ITEMS = ["배추"]
 
@@ -17,10 +23,9 @@ class DataMissingError(ValueError):
 
 
 def data_path() -> Path | None:
-    if REAL.exists():
-        return REAL
-    if PRACTICE.exists():
-        return PRACTICE
+    for path in (WEEKLY, DAILY, PRACTICE):
+        if path.exists():
+            return path
     return None
 
 
@@ -32,11 +37,31 @@ def load() -> pd.DataFrame:
     path = data_path()
     if path is None:
         raise FileNotFoundError("시세 데이터가 없습니다. 먼저 python -m data.make_practice_data 를 실행하세요.")
-    df = pd.read_csv(path, parse_dates=["week"]).sort_values("week").reset_index(drop=True)
-    for col in ("temp", "rain"):  # 기상 데이터가 없어도 동작
+    if path == DAILY:
+        df = to_weekly(load_daily())
+    else:
+        df = pd.read_csv(path, parse_dates=["week"]).sort_values("week").reset_index(drop=True)
+    for col in ("volume_ton", "temp", "rain"):  # 거래량·기상 데이터가 없어도 동작
         if col not in df:
             df[col] = float("nan")
     return df
+
+
+def load_daily() -> pd.DataFrame:
+    return pd.read_csv(DAILY, parse_dates=["date"]).sort_values("date").reset_index(drop=True)
+
+
+def to_weekly(daily: pd.DataFrame) -> pd.DataFrame:
+    d = daily.copy()
+    d["week"] = (d["date"] - pd.to_timedelta(d["date"].dt.dayofweek, unit="D")).dt.normalize()
+    agg = {"price": "mean", "temp": "mean", "rain": "sum"}
+    w = d.groupby("week").agg({k: v for k, v in agg.items() if k in d}).reset_index()
+    w["price"] = w["price"].round(1)
+    return w
+
+
+def has_volume() -> bool:
+    return bool(load()["volume_ton"].notna().any())
 
 
 def week_of(date: str) -> pd.Timestamp:
@@ -63,12 +88,23 @@ def check_recent(df: pd.DataFrame, base_week: pd.Timestamp, need_weeks: int = 8)
 
 
 def recent(base_date: str, weeks: int = 26) -> list[dict]:
-    """기준 주까지 최근 weeks 주 시세 (화면 그래프용)."""
+    """기준 주까지 최근 weeks 주 시세 (주간 그래프용). 값이 없으면 None."""
     df = load()
     end = week_of(base_date)
     part = df[(df["week"] <= end) & (df["week"] > end - pd.Timedelta(weeks=weeks))]
-    return [{"week": w.strftime("%Y-%m-%d"), "price": float(p), "volume_ton": float(v)}
-            for w, p, v in zip(part["week"], part["price"], part["volume_ton"])]
+    clean = lambda v: None if pd.isna(v) else float(v)
+    return [{"week": w.strftime("%Y-%m-%d"), "price": clean(p), "volume_ton": clean(v), "temp": clean(t)}
+            for w, p, v, t in zip(part["week"], part["price"], part["volume_ton"], part["temp"])]
+
+
+def recent_daily(base_date: str, days: int = 30) -> list[dict]:
+    """기준일까지 최근 days 일 거래일 시세 (가격 화면용). 일별 데이터가 없으면 주간 값을 대신 씀."""
+    end = pd.Timestamp(base_date)
+    if DAILY.exists() and data_path() == DAILY:
+        d = load_daily()
+        part = d[(d["date"] <= end) & (d["date"] > end - pd.Timedelta(days=days))]
+        return [{"date": x.strftime("%Y-%m-%d"), "price": float(p)} for x, p in zip(part["date"], part["price"])]
+    return [{"date": r["week"], "price": r["price"]} for r in recent(base_date, max(days // 7, 2))]
 
 
 def summary() -> dict:
@@ -77,5 +113,6 @@ def summary() -> dict:
     full = pd.date_range(df["week"].min(), df["week"].max(), freq="W-MON")
     missing = [w.strftime("%Y-%m-%d") for w in full if w not in set(df["week"])]
     return {"source": "practice" if is_practice() else "real", "file": data_path().name,
+            "has_volume": bool(df["volume_ton"].notna().any()),
             "weeks": len(df), "first_week": df["week"].min().strftime("%Y-%m-%d"),
             "last_week": df["week"].max().strftime("%Y-%m-%d"), "missing_weeks": missing}

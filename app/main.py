@@ -75,9 +75,15 @@ def api_sync():
     return prices.summary()
 
 
-@app.get("/prices", summary="기준 주까지 최근 시세 (화면 그래프용)")
-def api_prices(base_date: str, weeks: int = 26):
-    return {"is_practice": prices.is_practice(), "rows": prices.recent(base_date, weeks)}
+@app.get("/prices", summary="기준일까지 최근 거래일 시세 (가격 화면용, 일별)")
+def api_prices(base_date: str, days: int = 30):
+    return {"is_practice": prices.is_practice(), "rows": prices.recent_daily(base_date, days)}
+
+
+@app.get("/prices/weekly", summary="기준 주까지 최근 주간 시세·거래량·기온 (예측·위험 그래프용)")
+def api_prices_weekly(base_date: str, weeks: int = 26):
+    return {"is_practice": prices.is_practice(), "has_volume": prices.has_volume(),
+            "rows": prices.recent(base_date, weeks)}
 
 
 @app.post("/forecast/price", summary="S1 가격 예측: 1~4주 뒤 주간 도매가와 구간")
@@ -123,7 +129,7 @@ def api_report(req: ReportRequest):
 
 # ---------- C6 감시·재학습 (S6) ----------
 @app.get("/monitor/metrics", summary="S6 최근 8주 예측 오차(WAPE)와 기준 초과 여부")
-def api_metrics(base_date: str = "2025-08-25"):
+def api_metrics(base_date: str = "2025-11-24"):
     return monitor.metrics(base_date)
 
 

@@ -18,6 +18,21 @@ FEATURES = [
 ]
 
 
+VOLUME_FEATURES = ["vol", "vol_chg1", "vol_ratio4"]
+WEATHER_FEATURES = {"temp": ["temp", "temp_lag1", "heat2"], "rain": ["rain2"]}
+
+
+def usable_features(df: pd.DataFrame) -> list[str]:
+    """데이터에 없는 열(예: 거래량)로 만든 입력값은 빼고 학습. 학습 때 쓴 목록은 모델 정보(meta)에 저장."""
+    drop = []
+    if df["volume_ton"].isna().all():
+        drop += VOLUME_FEATURES
+    for col, feats in WEATHER_FEATURES.items():
+        if df[col].isna().all():
+            drop += feats
+    return [f for f in FEATURES if f not in drop]
+
+
 def make_features(df: pd.DataFrame) -> pd.DataFrame:
     """df: week, price, volume_ton, temp, rain.  빠진 주는 빈칸으로 두고 계산 (채워 넣지 않음)."""
     d = df.set_index("week").sort_index()

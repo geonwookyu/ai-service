@@ -40,7 +40,7 @@ def simulate(buy_kg: list[float], scenario_prices: dict[str, list[float]], use_k
 
 
 if __name__ == "__main__":
-    t = {"cabbage_kg_per_kimchi_kg": 1.5, "other_cost_won_per_kimchi_kg": 2500, "delivery_price_won_per_kimchi_kg": 4000}
+    t = {"cabbage_kg_per_kimchi_kg": 1.5, "other_cost_won_per_kimchi_kg": 3800, "delivery_price_won_per_kimchi_kg": 6000}
     r = simulate([7000, 10000], {"낙관": [480, 500], "기준": [480, 600], "비관": [480, 800]}, 20000, t)
     for s in r["scenarios"]:
         print(s)

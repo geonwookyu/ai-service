@@ -28,6 +28,17 @@ HEATWAVES = {2022: ("2022-07-25", 4, 2.5), 2023: ("2023-08-07", 3, 1.5),
              2024: ("2024-08-12", 5, 3.0), 2025: ("2025-07-07", 5, 5.5)}
 MISSING_WEEKS = ["2025-03-10", "2025-03-17"]
 
+# 설날·추석 (data/build_train.py 가 사용)
+HOLIDAYS = pd.to_datetime([
+    "2023-01-22", "2023-09-29", "2024-02-10", "2024-09-17",
+    "2025-01-29", "2025-10-06", "2026-02-17", "2026-09-25",
+])
+
+
+def days_to_next_holiday(d: pd.Timestamp) -> int:
+    future = HOLIDAYS[HOLIDAYS >= d]
+    return int((future[0] - d).days) if len(future) else 365
+
 
 def main(seed: int = 7):
     rng = np.random.default_rng(seed)

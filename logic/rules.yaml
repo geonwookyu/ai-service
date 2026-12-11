@@ -7,6 +7,9 @@ supply:
   drop_mid_pct: 15       # 15% 이상 줄면 +1점
   heat_temp_c: 28        # 주평균 기온이 이 값 이상이면 폭염 +1점
   rain2_mm: 200          # 최근 2주 강수량이 이 값 이상이면 폭우 +1점
+  # 거래량 자료가 없을 때 (가락시장 일별 데이터 등): 가격 상승률로 대신 판단
+  price_rise_high_pct: 20  # 최근 2주 평균가가 이전 4주 평균보다 20% 이상 오르면 +2점
+  price_rise_mid_pct: 10   # 10% 이상이면 +1점
   # 합계 2점 이상 = 높음, 1점 = 보통, 0점 = 낮음
 
 # S3 구매 최적화 (logic/optimize.py) - 가상 김치 공장
@@ -20,5 +23,5 @@ company:
 # S4 원가 시뮬레이션 (logic/cost.py) - 단가표
 cost_table:
   cabbage_kg_per_kimchi_kg: 1.5     # 김치 1kg을 만드는 데 드는 배추(kg) - 절임 손실 포함
-  other_cost_won_per_kimchi_kg: 2500  # 배추 외 원가 (양념, 인건비, 포장 등) 원/kg
-  delivery_price_won_per_kimchi_kg: 4000  # 납품 단가 원/kg (계약으로 고정)
+  other_cost_won_per_kimchi_kg: 3800  # 배추 외 원가 (양념, 인건비, 포장 등) 원/kg - 평소 배추값(약 1,100원/kg)일 때 배추가 원가의 약 30%가 되도록 가정
+  delivery_price_won_per_kimchi_kg: 6000  # 납품 단가 원/kg (계약으로 고정) - 대형마트 소매가(약 8,300원/kg)보다 낮게 가정

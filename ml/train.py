@@ -23,7 +23,7 @@ import pandas as pd
 from xgboost import XGBRegressor
 
 from data import prices
-from ml.features import FEATURES, HORIZONS, make_features
+from ml.features import HORIZONS, make_features, usable_features
 
 MODELS_DIR = Path(__file__).resolve().parent / "models"
 CURRENT = MODELS_DIR / "current.txt"
@@ -43,6 +43,7 @@ def _model():
 def train(cutoff: str | None = DEFAULT_CUTOFF, make_current: bool = True) -> dict:
     df = prices.load()
     f = make_features(df)
+    FEATURES = usable_features(df)
     cut = pd.Timestamp(cutoff) if cutoff else f.index.max()
     version = "xgb-" + datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = MODELS_DIR / version

@@ -5,6 +5,7 @@
   - 매주 월요일: 그 주까지 정보로 예측 → 최적화 → "이번 주 구매량"만 실제 가격으로 구매 → 다음 주로
   - 기준선: 매주 필요량만 그 주 시세로 구매
   - 비용 = 구매비 + 보관비, 재고·필요량·저장 한도는 logic/rules.yaml 의 가상 공장 값
+  - 매주 그 주의 실제 재고를 넣어 다시 계획, 기간 끝에 남은 재고는 마지막 주 시세로 빼고 비교
 실행: python -m eval.m3_cost
 """
 import pandas as pd
@@ -27,7 +28,7 @@ def main(weeks: int = 20):
     for w in period:
         p, need = float(df.loc[w, "price"]), c["weekly_need_kg"]
         try:
-            buy = purchase_plan(w.strftime("%Y-%m-%d"))["plan"][0]["buy_kg"]
+            buy = purchase_plan(w.strftime("%Y-%m-%d"), stock_kg=inv_ai)["plan"][0]["buy_kg"]  # 그 주 실제 재고로 계획
         except Exception as e:   # 예측 실패한 주는 필요량만 구매
             buy = max(need - inv_ai, 0)
             print(f"{w.date()} 예측 실패 → 필요량만 구매 ({e})")
@@ -41,9 +42,13 @@ def main(weeks: int = 20):
 
     print(f"기간 {period[0].date()} ~ {period[-1].date()} ({len(period)}주), 주간 필요량 {c['weekly_need_kg']:,.0f}kg")
     print(pd.DataFrame(log).to_string(index=False))
-    print(f"\n매주 필요량만 구매: {cost_base:,.0f}원")
-    print(f"우리 서비스      : {cost_ai:,.0f}원")
-    print(f"절감률           : {(cost_base - cost_ai) / cost_base * 100:.1f}%  (보관비 포함, 연습 데이터면 의미 없음)")
+    last_price = float(df.loc[period[-1], "price"])
+    left_ai, left_base = inv_ai * last_price, inv_base * last_price   # 남은 재고는 마지막 주 시세로 되돌려 계산
+    net_ai, net_base = cost_ai - left_ai, cost_base - left_base
+    print(f"\n(남은 재고 우리 {inv_ai:,.0f}kg · 기준선 {inv_base:,.0f}kg 는 마지막 주 시세로 빼고 비교)")
+    print(f"매주 필요량만 구매: {net_base:,.0f}원")
+    print(f"우리 서비스      : {net_ai:,.0f}원")
+    print(f"절감률           : {(net_base - net_ai) / net_base * 100:.1f}%  (구매비 + 보관비 기준)")
 
 
 if __name__ == "__main__":

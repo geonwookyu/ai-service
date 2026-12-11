@@ -2,8 +2,8 @@
 
 - 서버 주소: `http://localhost:8000`
 - 자동 문서(직접 실행 가능): `http://localhost:8000/docs` ← 제출 문서의 "API 목록"으로 캡처해서 사용
-- 아래 응답 예시는 **연습용 데이터**와 기본 모델(`python -m ml.train`, 학습 마감 2025-06-30)로 실제 실행한 결과입니다.
-- 요청 값을 비워 두면 데모 기본값을 씁니다: 기준일 `2025-07-14`(연습 데이터의 여름 급등 직전 주), 가상 김치 공장(`logic/rules.yaml`).
+- 아래 응답 예시는 형식 설명용입니다. 숫자는 데이터(실데이터 `data/processed/train.csv`)와 모델 버전에 따라 달라집니다. 실제 값은 `/docs`에서 실행해 확인하세요.
+- 요청 값을 비워 두면 데모 기본값을 씁니다: 기준일 `2025-07-07`(실데이터 2025년 여름 급등 직전 주), 감시·재학습 `2025-11-24`, 가상 김치 공장(`logic/rules.yaml`).
 - 모든 호출은 DB `api_log`에 기록되고, 응답 헤더에 처리 시간 `X-Process-Time-ms`가 붙습니다.
 
 ## 한눈에 보기
@@ -11,7 +11,8 @@
 | ID | 엔드포인트 | 하는 일 | 숫자를 만드는 곳 | LLM |
 |---|---|---|---|---|
 | C1 | `POST /data/sync` | 데이터 다시 읽기, 빠진 주 점검 | `data/prices.py` | - |
-| C1 | `GET /prices` | 최근 주간 시세·거래량 (그래프용) | `data/prices.py` | - |
+| C1 | `GET /prices` | 최근 거래일 시세 (일별, 가격 화면용) | `data/prices.py` | - |
+| C1 | `GET /prices/weekly` | 최근 주간 가격·거래량·기온 (위험 그래프용) | `data/prices.py` | - |
 | C1·S1 | `POST /forecast/price` | 1~4주 뒤 가격과 구간 | `ml/predict.py` (XGBoost) | - |
 | C2·S2 | `POST /forecast/supply` | 공급 위험 등급 | `ml/supply.py` (규칙) | - |
 | C3·S3 | `POST /optimize/purchase` | 비용 최소 주차별 구매량 | `logic/optimize.py` (선형계획법) | - |
@@ -44,15 +45,22 @@
 ---
 
 ## C1. `POST /data/sync`
-MVP에서는 수집된 파일(`data/processed/weekly.csv`, 없으면 연습용)을 다시 읽고 빠진 주를 점검합니다.
+수집된 파일(`weekly.csv` → `train.csv` → 연습용 순서)을 다시 읽고 빠진 주를 점검합니다. 매일 수집은 `python -m data.update_live`(프론트·데이터 담당)가 합니다.
 ```json
-{ "source": "practice", "file": "practice_weekly.csv", "weeks": 207,
-  "first_week": "2022-01-03", "last_week": "2025-12-29", "missing_weeks": ["2025-03-10", "2025-03-17"] }
+{ "source": "real", "file": "train.csv", "has_volume": false, "weeks": 205,
+  "first_week": "2023-01-02", "last_week": "2026-12-07", "missing_weeks": ["2023-06-12"] }
 ```
 
-## C1. `GET /prices?base_date=2025-07-14&weeks=26`
+## C1. `GET /prices?base_date=2025-07-07&days=30`
 ```json
-{ "is_practice": true, "rows": [ { "week": "2025-07-14", "price": 447.0, "volume_ton": 3843.0 } ] }
+{ "is_practice": false, "rows": [ { "date": "2025-07-05", "price": 1002.2 }, { "date": "2025-07-07", "price": 850.3 } ] }
+```
+일별 데이터가 없고 주간 파일만 있으면 주 시작일을 `date`로 돌려줍니다.
+
+## C1. `GET /prices/weekly?base_date=2025-07-07&weeks=26`
+```json
+{ "is_practice": false, "has_volume": false,
+  "rows": [ { "week": "2025-07-07", "price": 957.4, "volume_ton": null, "temp": 28.3 } ] }
 ```
 
 ## S1. `POST /forecast/price`
@@ -75,21 +83,25 @@ MVP에서는 수집된 파일(`data/processed/weekly.csv`, 없으면 연습용)�
 ```
 - `low`~`high`: 검증 기간 오차의 하위 10%~상위 90% 구간
 - `confidence`: 4주 뒤 구간 폭 ÷ 예측가 < 20% 높음, < 40% 보통, 그 이상 낮음
-- 실패: `base_date: "2025-03-24"` → 422 `데이터 누락으로 예측을 중단했습니다. 결측 구간: 2025-03-10 ~ 2025-03-17 (2주)`
-- 실패: `base_date: "2026-02-02"` → 422 `기준 주(2026-02-02) 데이터가 아직 없습니다. 마지막 수집 주: 2025-12-29`
+- 실패: `base_date: "2023-06-26"` → 422 `데이터 누락으로 예측을 중단했습니다. 결측 구간: 2023-06-12 (1주)`
+- 실패: 아직 수집 안 된 주 → 422 `기준 주(…) 데이터가 아직 없습니다. 마지막 수집 주: …`
 - 실패: `item: "무"` → 422 `지원하지 않는 품목입니다: 무 (지원 품목: 배추)`
 
 ## S2. `POST /forecast/supply`
-요청 `{ "item": "배추", "base_date": "2025-07-28" }`
+요청 `{ "item": "배추", "base_date": "2025-07-07" }`
 ```json
 {
-  "item": "배추", "base_week": "2025-07-28", "level": "높음", "drop_pct": 24.9, "hot_weeks": 2,
-  "rain2_mm": 90, "volume_recent_ton": 2480, "volume_next_ton": [2030, 1580],
-  "reasons": ["최근 2주 거래량이 이전 4주 평균보다 24.9% 감소", "최근 2주 중 2주가 주평균 28℃ 이상 (폭염)"],
-  "is_dummy": true
+  "item": "배추", "base_week": "2025-07-07", "level": "높음", "signal": "가격(거래량 자료 없음)",
+  "drop_pct": null, "price_rise_pct": 20.1, "hot_weeks": 2, "rain2_mm": 0,
+  "volume_recent_ton": null, "volume_next_ton": null,
+  "reasons": ["최근 2주 평균가가 이전 4주 평균보다 20.1% 상승 (거래량 자료가 없어 가격으로 판단)",
+              "최근 2주 중 2주가 주평균 28℃ 이상 (폭염)"],
+  "is_dummy": false
 }
 ```
+거래량 자료(`weekly.csv`)가 있으면 `signal: "거래량"`, `drop_pct`, `volume_next_ton`(최근 4주 추세 연장)이 채워집니다.
 - 규칙(`logic/rules.yaml` → `supply`): 거래량 감소 30%↑ +2점, 15%↑ +1점, 폭염 +1점, 폭우 +1점 → 2점↑ 높음, 1점 보통, 0점 낮음
+- **거래량 자료가 없으면** (현재 가락시장 일별 데이터): 거래량 대신 최근 2주 가격 상승률 20%↑ +2점, 10%↑ +1점. `signal: "가격(거래량 자료 없음)"`, `drop_pct: null`, `price_rise_pct` 값이 채워짐
 - `volume_next_ton`: 최근 4주 추세를 1~2주 연장한 값 (MVP 단순화)
 
 ## S3. `POST /optimize/purchase`

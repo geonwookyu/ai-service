@@ -1,10 +1,10 @@
 """API 입력 형식. 팀원들이 주고받는 "약속"입니다. 바꿀 때는 팀에 먼저 공유하세요.
 (C5·C7 / 예시 작성: 백엔드)  출력 형식과 예시는 docs/서버_API_명세.md
-기본값은 데모 장면에 맞춰 두었습니다 (기준일 2025-07-14 = 연습 데이터의 급등 직전 주).
+기본값은 데모 장면에 맞춰 두었습니다 (기준일 2025-07-07 = 실데이터 2025년 여름 급등 직전 주).
 """
 from pydantic import BaseModel, Field
 
-DEMO_DATE = "2025-07-14"
+DEMO_DATE = "2025-07-07"
 
 
 class ForecastRequest(BaseModel):
@@ -53,11 +53,11 @@ class ChatRequest(CompanyInput):
 
 
 class MonitorQuery(BaseModel):
-    base_date: str = "2025-08-25"
+    base_date: str = "2025-11-24"
 
 
 class RetrainRequest(BaseModel):
-    base_date: str = Field("2025-08-25", description="이 주까지의 데이터로 재학습 (최근 4주는 비교용)")
+    base_date: str = Field("2025-11-24", description="이 주까지의 데이터로 재학습 (최근 4주는 비교용)")
 
 
 class ApprovalRequest(BaseModel):

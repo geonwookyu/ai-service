@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from data import prices
-from ml.features import FEATURES, make_features
+from ml.features import make_features
 from ml.predict import predict_rows
 from ml.train import load_model, wape
 
@@ -31,7 +31,7 @@ def main():
     models, meta = load_model()
     f = make_features(prices.load())
     cut = pd.Timestamp(meta["cutoff"])
-    origins = [o for o in f.index if o > cut and not f.loc[o, FEATURES].isna().any()]
+    origins = [o for o in f.index if o > cut and not f.loc[o, meta["features"]].isna().any()]
     rows = predict_rows(f, models, meta, origins)
     rows["target"] = rows["origin"] + pd.to_timedelta(rows["h"] * 7, unit="D")
     rows["actual"] = rows["target"].map(f["price"])

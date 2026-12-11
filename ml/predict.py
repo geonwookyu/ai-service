@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from data import prices
-from ml.features import FEATURES, HORIZONS, make_features
+from ml.features import HORIZONS, make_features
 from ml.train import load_model
 
 
@@ -19,7 +19,7 @@ def _confidence(width_ratio: float) -> str:
 def predict_rows(f: pd.DataFrame, models: dict, meta: dict, origins) -> pd.DataFrame:
     """여러 기준 주에 대해 한 번에 예측 (감시·평가용). 열: origin, h, pred, low, high"""
     out = []
-    x = f.loc[origins, FEATURES]
+    x = f.loc[origins, meta["features"]]
     for h in HORIZONS:
         r = np.exp(models[h].predict(x))
         hm = meta["horizons"][str(h)]
@@ -38,7 +38,7 @@ def forecast(base_date: str, weeks: int = 4, item: str = "배추", version: str 
     prices.check_recent(df, base)                      # 결측이면 여기서 멈춤
     models, meta = load_model(version)
     f = make_features(df)
-    if f.loc[[base], FEATURES].isna().any(axis=None):
+    if f.loc[[base], meta["features"]].isna().any(axis=None):
         raise prices.DataMissingError("입력값을 만들 데이터가 부족합니다 (기준 주 이전 5주 이상 필요).")
 
     rows = predict_rows(f, models, meta, [base])
@@ -58,4 +58,4 @@ def forecast(base_date: str, weeks: int = 4, item: str = "배추", version: str 
 
 if __name__ == "__main__":
     import json
-    print(json.dumps(forecast("2025-07-14"), ensure_ascii=False, indent=2))
+    print(json.dumps(forecast("2025-07-07"), ensure_ascii=False, indent=2))

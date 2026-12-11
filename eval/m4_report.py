@@ -41,7 +41,7 @@ def main(n: int = 20):
     qa = pd.read_csv(HERE / "golden_qa.csv")
     out = []
     for _, q in qa.iterrows():
-        a = chat(q["question"], "2025-07-14")
+        a = chat(q["question"], "2025-07-07")
         out.append({**q.to_dict(), "refused": a["refused"], "tools": " → ".join(a["tools_used"]), "answer": a["answer"]})
     d = pd.DataFrame(out)
     d["ok"] = d["refused"] == (d["should_refuse"] == "Y")
