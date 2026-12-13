@@ -58,6 +58,9 @@ python -m data.build_train --output data/raw/train-2023-2025.csv
 `data/prices.py` 가 아래 순서로 찾아 **주 단위**로 맞춰 씁니다. 파일만 바꾸면 코드를 고칠 필요가 없습니다.
 
 1. `processed/nongnet_weekly.csv` : 농넷 주간 집계 (C1 팀원 수집). 여기서 **거래량(volume_ton)만** 가져와 가락시장 주간 가격에 붙임
+   - 받는 법 (C1 세현 작성): 농넷(https://www.nongnet.or.kr) → 빅데이터 → 사용자 직접분석 → 전국도매시장 경락정보에서
+     2023~2026년 배추 거래자료를 연도별로 내려받은 뒤, 거래량·거래금액을 주(월요일 시작) 단위로 집계
+   - 현재 범위: 2023-01-02 ~ 2026-11-30 (205주). 12월 이후 분은 같은 방법으로 받아 덮어쓰기 → `python -m ml.train`
 2. `processed/train.csv` : 위의 일별 실데이터 (가락시장 가격 + 해남 기상). 월요일 시작 주로 묶음 → 가격·기온은 주 평균, 강수는 주 합계
 3. `processed/practice_weekly.csv` : 연습용 (`python -m data.make_practice_data`)
 
