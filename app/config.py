@@ -4,7 +4,8 @@ from pathlib import Path
 
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    # override=True: PC 환경변수(예: 개인 OPENAI_API_KEY)보다 프로젝트 .env 값을 우선
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 except ImportError:  # python-dotenv 가 없어도 환경변수로 동작
     pass
 
