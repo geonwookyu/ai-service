@@ -44,6 +44,17 @@ def load() -> pd.DataFrame:
     for col in ("volume_ton", "temp", "rain"):  # 거래량·기상 데이터가 없어도 동작
         if col not in df:
             df[col] = float("nan")
+    # C1: 주간 데이터의 기본 무결성 검사 (AI 지원 검토).
+    if df.empty or df["week"].isna().any() or df["week"].duplicated().any():
+        raise DataMissingError("주간 데이터가 비어 있거나 날짜가 누락·중복되었습니다.")
+    if (df["week"].dt.dayofweek != 0).any():
+        raise DataMissingError("주간 기준일은 월요일이어야 합니다.")
+    for col in ("price", "volume_ton", "temp", "rain"):
+        df[col] = pd.to_numeric(df[col], errors="raise")
+        if df[col].isin([float("inf"), -float("inf")]).any():
+            raise DataMissingError(f"비정상 수치: {col}")
+    if (df["price"] <= 0).any() or (df["volume_ton"] < 0).any() or (df["rain"] < 0).any():
+        raise DataMissingError("가격·거래량·강수량에 비정상 값이 있습니다.")
     return df
 
 
