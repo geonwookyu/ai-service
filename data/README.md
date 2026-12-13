@@ -57,11 +57,11 @@ python -m data.build_train --output data/raw/train-2023-2025.csv
 
 `data/prices.py` 가 아래 순서로 찾아 **주 단위**로 맞춰 씁니다. 파일만 바꾸면 코드를 고칠 필요가 없습니다.
 
-1. `processed/weekly.csv` : 주간 실데이터 (거래량 포함). 농넷 경락정보를 주간 집계한 파일을 이 이름으로 저장하면 1순위
+1. `processed/nongnet_weekly.csv` : 농넷 주간 집계 (C1 팀원 수집). 여기서 **거래량(volume_ton)만** 가져와 가락시장 주간 가격에 붙임
 2. `processed/train.csv` : 위의 일별 실데이터 (가락시장 가격 + 해남 기상). 월요일 시작 주로 묶음 → 가격·기온은 주 평균, 강수는 주 합계
 3. `processed/practice_weekly.csv` : 연습용 (`python -m data.make_practice_data`)
 
-`weekly.csv` 형식 (거래량이 있으면 공급 위험 S2가 거래량으로 판단, 없으면 가격 상승률로 대신 판단):
+`nongnet_weekly.csv` 형식 (거래량이 있으면 공급 위험 S2가 거래량 감소도 함께 봄):
 ```
 week,price,volume_ton,temp,rain
 2025-08-04,1416,2625,28.5,85.6

@@ -45,7 +45,7 @@
 ---
 
 ## C1. `POST /data/sync`
-수집된 파일(`weekly.csv` → `train.csv` → 연습용 순서)을 다시 읽고 빠진 주를 점검합니다. 매일 수집은 `python -m data.update_live`(프론트·데이터 담당)가 합니다.
+수집된 파일(`train.csv` + 거래량 `nongnet_weekly.csv` → 연습용 순서)을 다시 읽고 빠진 주를 점검합니다. 매일 수집은 `python -m data.update_live`(프론트·데이터 담당)가 합니다.
 ```json
 { "source": "real", "file": "train.csv", "has_volume": false, "weeks": 205,
   "first_week": "2023-01-02", "last_week": "2026-12-07", "missing_weeks": ["2023-06-12"] }
@@ -91,17 +91,17 @@
 요청 `{ "item": "배추", "base_date": "2025-07-07" }`
 ```json
 {
-  "item": "배추", "base_week": "2025-07-07", "level": "높음", "signal": "가격(거래량 자료 없음)",
+  "item": "배추", "base_week": "2025-07-07", "level": "높음", "signal": "거래량+가격",
   "drop_pct": null, "price_rise_pct": 20.1, "hot_weeks": 2, "rain2_mm": 0,
   "volume_recent_ton": null, "volume_next_ton": null,
-  "reasons": ["최근 2주 평균가가 이전 4주 평균보다 20.1% 상승 (거래량 자료가 없어 가격으로 판단)",
+  "reasons": ["최근 2주 평균가가 이전 4주 평균보다 20.1% 상승",
               "최근 2주 중 2주가 주평균 28℃ 이상 (폭염)"],
   "is_dummy": false
 }
 ```
-거래량 자료(`weekly.csv`)가 있으면 `signal: "거래량"`, `drop_pct`, `volume_next_ton`(최근 4주 추세 연장)이 채워집니다.
-- 규칙(`logic/rules.yaml` → `supply`): 거래량 감소 30%↑ +2점, 15%↑ +1점, 폭염 +1점, 폭우 +1점 → 2점↑ 높음, 1점 보통, 0점 낮음
-- **거래량 자료가 없으면** (현재 가락시장 일별 데이터): 거래량 대신 최근 2주 가격 상승률 20%↑ +2점, 10%↑ +1점. `signal: "가격(거래량 자료 없음)"`, `drop_pct: null`, `price_rise_pct` 값이 채워짐
+거래량 자료(`nongnet_weekly.csv`)가 최근 6주 모두 있으면 `signal: "거래량+가격"`, `drop_pct`, `volume_next_ton`(최근 4주 추세 연장)이 채워집니다.
+- 규칙(`logic/rules.yaml` → `supply`): [거래량 감소 30%↑ +2점, 15%↑ +1점]과 [가격 상승 20%↑ +2점, 10%↑ +1점] 중 큰 점수 + 폭염 +1점 + 폭우 +1점 → 2점↑ 높음, 1점 보통, 0점 낮음
+- **거래량 자료가 없는 주** (예: 거래량 파일보다 최신 주): 가격 상승률만 사용. `signal: "가격(거래량 자료 없음)"`, `drop_pct: null`
 - `volume_next_ton`: 최근 4주 추세를 1~2주 연장한 값 (MVP 단순화)
 
 ## S3. `POST /optimize/purchase`

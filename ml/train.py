@@ -56,6 +56,12 @@ def train(cutoff: str | None = DEFAULT_CUTOFF, make_current: bool = True) -> dic
         rows = rows[rows.index + pd.Timedelta(weeks=h) <= cut]       # 정답이 cutoff 안에 있는 행만
         split = int(len(rows) * 0.8)
         tr, va = rows.iloc[:split], rows.iloc[split:]
+        # C1: 검증 시작 전에 정답이 확정된 학습 행만 사용 (AI 지원 검토).
+        if va.empty:
+            raise ValueError("검증 데이터가 부족합니다.")
+        tr = tr[tr.index + pd.Timedelta(weeks=h) < va.index.min()]
+        if tr.empty:
+            raise ValueError("시간 경계 분리 후 학습 데이터가 부족합니다.")
 
         m = _model().fit(tr[FEATURES], tr[f"y{h}"])
         log_err = va[f"y{h}"].values - m.predict(va[FEATURES])

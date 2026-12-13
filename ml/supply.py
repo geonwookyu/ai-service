@@ -27,28 +27,23 @@ def assess(df: pd.DataFrame, base: pd.Timestamp) -> dict:
     reasons, score = [], 0
     drop_pct, rise_pct, vol_next = None, None, None
 
-    if vol.iloc[-6:].notna().all():          # 거래량으로 판단 (기획서 기본)
-        signal = "거래량"
+    has_vol = bool(vol.iloc[-6:].notna().all())
+    signal = "거래량+가격" if has_vol else "가격(거래량 자료 없음)"
+    if has_vol:                              # 거래량 감소 (농넷 주간 거래량)
         drop_pct = round(float((1 - vol.iloc[-2:].mean() / vol.iloc[-6:-2].mean()) * 100), 1)
         y = vol.iloc[-4:].values             # 반입량 예측 (단순): 최근 4주 직선 추세를 1~2주 연장
         slope = np.polyfit(np.arange(4), y, 1)[0]
         vol_next = [round(float(max(y[-1] + slope * k, 0))) for k in (1, 2)]
-        if drop_pct >= RULES["drop_high_pct"]:
-            score += 2
-        elif drop_pct >= RULES["drop_mid_pct"]:
-            score += 1
-        if drop_pct >= RULES["drop_mid_pct"]:
-            reasons.append(f"최근 2주 거래량이 이전 4주 평균보다 {drop_pct}% 감소")
-    else:                                    # 거래량 자료 없음 → 가격 상승률로 대신
-        signal = "가격(거래량 자료 없음)"
-        price = d["price"]
-        rise_pct = round(float((price.iloc[-2:].mean() / price.iloc[-6:-2].mean() - 1) * 100), 1)
-        if rise_pct >= RULES["price_rise_high_pct"]:
-            score += 2
-        elif rise_pct >= RULES["price_rise_mid_pct"]:
-            score += 1
-        if rise_pct >= RULES["price_rise_mid_pct"]:
-            reasons.append(f"최근 2주 평균가가 이전 4주 평균보다 {rise_pct}% 상승 (거래량 자료가 없어 가격으로 판단)")
+    price = d["price"]                       # 가격 상승 (가락시장)
+    rise_pct = round(float((price.iloc[-2:].mean() / price.iloc[-6:-2].mean() - 1) * 100), 1)
+    vol_pts = 0 if drop_pct is None else 2 if drop_pct >= RULES["drop_high_pct"] else 1 if drop_pct >= RULES["drop_mid_pct"] else 0
+    rise_pts = 2 if rise_pct >= RULES["price_rise_high_pct"] else 1 if rise_pct >= RULES["price_rise_mid_pct"] else 0
+    score += max(vol_pts, rise_pts)          # 두 신호 중 강한 쪽만 반영 (같은 현상을 이중으로 세지 않음)
+    if vol_pts:
+        reasons.append(f"최근 2주 거래량이 이전 4주 평균보다 {drop_pct}% 감소")
+    if rise_pts:
+        reasons.append(f"최근 2주 평균가가 이전 4주 평균보다 {rise_pct}% 상승"
+                       + ("" if has_vol else " (거래량 자료가 없어 가격으로 판단)"))
     if hot_weeks:
         score += 1
         reasons.append(f"최근 2주 중 {hot_weeks}주가 주평균 {RULES['heat_temp_c']}℃ 이상 (폭염)")
@@ -57,7 +52,7 @@ def assess(df: pd.DataFrame, base: pd.Timestamp) -> dict:
         reasons.append(f"최근 2주 강수량 {rain2:.0f}mm (폭우)")
     level = "높음" if score >= 2 else "보통" if score == 1 else "낮음"
     if not reasons:
-        reasons.append(("거래량" if signal == "거래량" else "가격") + "·기상 모두 평소 수준")
+        reasons.append(("거래량·가격" if has_vol else "가격") + "·기상 모두 평소 수준")
     return {"level": level, "signal": signal, "drop_pct": drop_pct, "price_rise_pct": rise_pct,
             "hot_weeks": hot_weeks, "rain2_mm": round(rain2),
             "volume_recent_ton": None if pd.isna(vol.iloc[-1]) else round(float(vol.iloc[-1])),

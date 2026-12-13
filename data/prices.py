@@ -1,17 +1,18 @@
 """시세 데이터 읽기 (모델·서버·평가가 함께 씀). (C1 데이터 / 예시 작성: 백엔드, 실데이터 연결: 프론트·데이터)
 
 읽는 순서
-  1) data/processed/weekly.csv  주간 실데이터 (거래량 포함, 농넷 집계)
-  2) data/processed/train.csv   일별 실데이터 (가락시장 가격 + 해남 기상, data/update_live.py 가 매일 갱신)
+  1) data/processed/train.csv   일별 실데이터 (가락시장 가격 + 해남 기상, data/update_live.py 가 매일 갱신)
                                 → 월요일 시작 주로 묶어 사용 (가격·기온 = 주 평균, 강수 = 주 합계)
-  3) data/processed/practice_weekly.csv  연습용
+     + data/processed/nongnet_weekly.csv 의 주간 거래량(volume_ton)만 같은 주에 붙임 (C1 팀원 수집, 농넷)
+       가격은 가락시장 값을 그대로 쓰고, 거래량 자료가 없는 주는 빈칸
+  2) data/processed/practice_weekly.csv  연습용
 """
 from pathlib import Path
 
 import pandas as pd
 
 PROCESSED = Path(__file__).resolve().parent / "processed"
-WEEKLY = PROCESSED / "weekly.csv"         # 주간 실데이터 (거래량 포함)
+VOLUME = PROCESSED / "nongnet_weekly.csv"  # 농넷 주간 거래량 (C1 팀원 수집)
 DAILY = PROCESSED / "train.csv"           # 일별 실데이터 (update_live.py 가 갱신)
 REAL = DAILY                              # update_live.py 호환용 이름
 PRACTICE = PROCESSED / "practice_weekly.csv"
@@ -23,7 +24,7 @@ class DataMissingError(ValueError):
 
 
 def data_path() -> Path | None:
-    for path in (WEEKLY, DAILY, PRACTICE):
+    for path in (DAILY, PRACTICE):
         if path.exists():
             return path
     return None
@@ -39,12 +40,30 @@ def load() -> pd.DataFrame:
         raise FileNotFoundError("시세 데이터가 없습니다. 먼저 python -m data.make_practice_data 를 실행하세요.")
     if path == DAILY:
         df = to_weekly(load_daily())
+        if VOLUME.exists():                  # 거래량만 가져옴 (가격은 가락시장 그대로)
+            vol = pd.read_csv(VOLUME, parse_dates=["week"])[["week", "volume_ton"]]
+            df = df.merge(vol, on="week", how="left")
     else:
         df = pd.read_csv(path, parse_dates=["week"]).sort_values("week").reset_index(drop=True)
     for col in ("volume_ton", "temp", "rain"):  # 거래량·기상 데이터가 없어도 동작
         if col not in df:
             df[col] = float("nan")
+    validate(df)
     return df
+
+
+def validate(df: pd.DataFrame):
+    """C1: 주간 데이터 기본 검사 (C1 팀원 작성, AI 지원 검토)."""
+    if df.empty or df["week"].isna().any() or df["week"].duplicated().any():
+        raise DataMissingError("주간 데이터가 비어 있거나 날짜가 누락·중복되었습니다.")
+    if (df["week"].dt.dayofweek != 0).any():
+        raise DataMissingError("주간 기준일은 월요일이어야 합니다.")
+    for col in ("price", "volume_ton", "temp", "rain"):
+        df[col] = pd.to_numeric(df[col], errors="raise")
+        if df[col].isin([float("inf"), -float("inf")]).any():
+            raise DataMissingError(f"비정상 수치: {col}")
+    if (df["price"] <= 0).any() or (df["volume_ton"] < 0).any() or (df["rain"] < 0).any():
+        raise DataMissingError("가격·거래량·강수량에 비정상 값이 있습니다.")
 
 
 def load_daily() -> pd.DataFrame:
