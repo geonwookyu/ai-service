@@ -64,7 +64,7 @@ def make_report(base_date: str, **company_kw) -> dict:
     cost = tools.cost_simulation(base_date, plan=plan, fc=fc)
     # 2) 근거 (코드)
     query = "배추 가격 상승 원인 공급 출하 " + " ".join(sup["reasons"])
-    hits = search(query)
+    hits = search(query, until=base_date)   # 기준일 이후에 나온 자료는 근거로 쓰지 않음
     sources = [{k: h[k] for k in ("title", "source", "date", "snippet")} for h in hits]
 
     numbers = {"가격예측": fc, "공급위험": sup, "구매계획": {k: plan[k] for k in ("plan", "total_cost_won", "baseline_cost_won", "saving_pct")},

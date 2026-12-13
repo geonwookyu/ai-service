@@ -54,11 +54,11 @@ def chat(message: str, base_date: str, **company_kw) -> dict:
                 "results": {"plan_id": r["plan_id"]}, "sources": r["sources"], "plan_id": r["plan_id"]}
 
     intents = [name for name, kws in INTENTS if any(k in msg for k in kws)]
-    why = any(k in msg for k in ["왜", "원인", "이유", "근거"])
+    why = any(k in msg for k in ["왜", "원인", "이유", "근거", "영향"])
 
     # 3) 의도가 없으면: 원인 질문으로 보고 자료 검색, 자료도 없으면 거절 (근거 없음)
     if not intents:
-        a = rag_ask(msg)
+        a = rag_ask(msg, until=base_date)
         if not a["found"]:
             return _refuse("자료에서 근거를 찾을 수 없습니다 (근거 없음).")
         return {"answer": a["answer"], "refused": False, "intents": ["why"], "tools_used": ["rag/search"],
@@ -89,7 +89,7 @@ def chat(message: str, base_date: str, **company_kw) -> dict:
         lines.append("이익률: " + ", ".join(f"{s['scenario']} {s['margin_pct']}%" for s in c["scenarios"]) + ".")
     sources = []
     if why:
-        a = rag_ask(msg)
+        a = rag_ask(msg, until=base_date)
         sources = a["sources"]
         lines.append("원인 자료: " + (a["answer"] if a["found"] else "관련 근거 없음."))
         used.append("rag/search")

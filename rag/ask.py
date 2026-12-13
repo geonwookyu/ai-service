@@ -18,8 +18,8 @@ SYSTEM_PROMPT = (
 )
 
 
-def ask(question: str) -> dict:
-    hits = search(question)
+def ask(question: str, until: str | None = None) -> dict:
+    hits = search(question, until=until)
     if not hits:
         return {"answer": "자료에서 근거를 찾을 수 없습니다. (근거 없음)", "found": False,
                 "sources": [], "is_dummy": False}

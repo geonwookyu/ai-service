@@ -51,15 +51,28 @@ def _index():
     return _cache["chunks"], _cache["vec"], _cache["matrix"]
 
 
-def search(question: str, k: int = 3) -> list[dict]:
+# 같은 뜻 다른 표현 맞추기 (질문을 문서 표현에 맞게 바꿈)
+SYNONYMS = {"배춧값": "배추 가격", "배추값": "배추 가격", "시세": "가격", "값이": "가격이"}
+
+
+def _normalize(question: str) -> str:
+    for a, b in SYNONYMS.items():
+        question = question.replace(a, b)
+    return question
+
+
+def search(question: str, k: int = 3, until: str | None = None) -> list[dict]:
+    """until: 이 날짜(YYYY-MM-DD) 이후에 나온 자료는 쓰지 않음 → 기준일에 몰랐던 미래 자료를 근거로 쓰지 않기 위함."""
     chunks, vec, matrix = _index()
     if not chunks:
         return []
     from sklearn.metrics.pairwise import cosine_similarity
 
-    scores = cosine_similarity(vec.transform([question]), matrix)[0]
-    ranked = sorted(zip(scores, chunks), key=lambda x: x[0], reverse=True)[:k]
-    return [{**c, "score": round(float(s), 3)} for s, c in ranked if s >= MIN_SCORE]
+    scores = cosine_similarity(vec.transform([_normalize(question)]), matrix)[0]
+    ranked = sorted(zip(scores, chunks), key=lambda x: x[0], reverse=True)
+    if until:
+        ranked = [(s, c) for s, c in ranked if not c["date"] or c["date"] <= until]
+    return [{**c, "score": round(float(s), 3)} for s, c in ranked[:k] if s >= MIN_SCORE]
 
 
 if __name__ == "__main__":
