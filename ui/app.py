@@ -182,14 +182,19 @@ def prices_page():
     quote, outlook = st.columns([1.65, 1])
     with quote:
         last = rows[-1]
-        label = "연습용 시세" if recent["is_practice"] else "가락시장 경락가 · 상 등급 · 10kg 망대 환산"
-        markup(f'<div class="quote"><p>{label}</p><strong>{last["price"]:,.1f}</strong><span>원/kg</span></div>')
+        source = "연습용 시세" if recent["is_practice"] else "가락시장 경락가 · 상 등급 · 10kg 망대 환산"
         comparison = ""
         if len(rows) > 1:
             prev = rows[-2]["price"]
             comparison = (f' <span class="quote-change">직전 거래일 대비 {last["price"] - prev:+,.1f}원 '
                           f'({change_text(last["price"], prev)})</span>')
-        markup(f'<p class="quote-date">{escape(last["date"])} 거래{comparison}</p>')
+        if forecast:   # 예측의 기준이 되는 "기준 주 평균"을 크게, 하루 시세는 아래에 작게 (하루 시세는 출렁임이 큼)
+            markup(f'<div class="quote"><p>기준 주 평균 ({escape(forecast["base_week"][5:])} 주) · {source}</p>'
+                   f'<strong>{forecast["current_price"]:,.1f}</strong><span>원/kg</span></div>')
+            markup(f'<p class="quote-date">마지막 거래일 {escape(last["date"])} 시세 {last["price"]:,.1f}원{comparison}</p>')
+        else:
+            markup(f'<div class="quote"><p>{source}</p><strong>{last["price"]:,.1f}</strong><span>원/kg</span></div>')
+            markup(f'<p class="quote-date">{escape(last["date"])} 거래{comparison}</p>')
     with outlook:
         if forecast:
             w4 = forecast["weeks"][-1]
