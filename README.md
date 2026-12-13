@@ -163,7 +163,7 @@ python -m eval.m4_report      # M4 수치 일치율·출처 표시율, 거절 �
 - [ ] 최신 데이터로 갱신(`python -m data.update_live`) 후 `python -m ml.train`
 - [x] 농넷 거래량 주간 집계 추가 (`data/processed/nongnet_weekly.csv`, 12/13). 12월 이후 분은 갱신 필요
 - [ ] `rag/docs/_예시_가짜자료.md` 삭제, 실제 관측월보·뉴스 요약 넣기
-- [ ] M1~M4를 실제 데이터로 다시 실행, GPT 단독 결과 채우기
+- [ ] M1~M4를 실제 데이터로 다시 실행, GPT 단독 결과 채우기 (`python -m eval.gpt_only` 가 학교 LLM으로 자동 채움)
 - [ ] 기획서의 MVP 단순화 항목(`docs/추적표.md` 아래 표)을 제출 문서에도 밝히기
 - [ ] `.env`가 GitHub에 없는지 확인
 
