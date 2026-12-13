@@ -54,6 +54,14 @@ def main():
         if len(gg):
             table.append({"예측 거리": f"{h}주 뒤", "방법": "GPT 단독", **scores(gg["actual"], gg["gpt_pred"])})
     print(pd.DataFrame(table).to_string(index=False))
+    # C1: GPT가 있는 동일 시점만 별도 비교 (AI 지원 검토).
+    matched = []
+    for h, g in rows.dropna(subset=["gpt_pred"]).groupby("h"):
+        for label, col in [("우리 모델", "pred"), ("직전 가격 유지", "baseline"), ("GPT 단독", "gpt_pred")]:
+            matched.append({"예측 거리": f"{h}주 뒤", "방법": label, **scores(g["actual"], g[col])})
+    if matched:
+        print("\nGPT 동일 표본 비교 (입력 정보 조건은 다름)")
+        print(pd.DataFrame(matched).to_string(index=False))
 
     out = rows[["origin", "h", "target", "actual", "pred", "low", "high", "baseline", "gpt_pred"]].copy()
     for c in ("origin", "target"):
