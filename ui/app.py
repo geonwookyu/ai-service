@@ -2,7 +2,7 @@
 
 메뉴 순서 = 데모 장면 순서
   가격 예측(D1) · 공급 위험(D2) · 구매 계획·원가(D3, D4) · 보고서·승인(D5) · 성능 관리(D6) · Agent 질문(D7)
-기준일: 처음에는 최신 거래일(운영 방식). [데모 날짜] 를 누르면 2025-07-07 (실데이터 여름 급등 직전 주).
+기준일: 처음에는 최신 거래일(운영 방식). [데모 날짜] 를 누르면 2025-07-12(토) (기준 주 = 07-07 주, 여름 급등 초입).
 
 실행:  streamlit run ui/app.py   (서버를 먼저 켜 두세요: uvicorn app.main:app --port 8000)
 """
@@ -17,7 +17,7 @@ import requests
 import streamlit as st
 
 API = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
-DEMO_DATE = date(2025, 7, 7)          # D1~D5 데모: 2025년 여름 급등 직전 주
+DEMO_DATE = date(2025, 7, 12)         # D1~D5 데모: 07-07 주 거래가 끝난 토요일 (여름 급등 초입)
 MONITOR_DATE = date(2025, 11, 24)     # D6 데모: 오차 기준 초과 → 재학습
 GAP_DATE = date(2023, 6, 26)          # D7 데모: 2023-06-12 주 데이터 누락
 STATUS = {"pending": "검토 대기", "approved": "승인", "rejected": "반려"}
@@ -116,7 +116,7 @@ def base_controls(title):
     latest_col.button("최신 거래일", on_click=lambda: set_base(st.session_state.latest_trade),
                       use_container_width=True)
     demo_col.button("데모 날짜", on_click=lambda: set_base(DEMO_DATE), use_container_width=True,
-                    help="2025-07-07: 2025년 여름 배추값 급등 직전 주")
+                    help="2025-07-12(토): 07-07 주 거래가 끝난 날. 8월 초 최고가(약 1,580원) 전, 다음 주 구매를 정하는 시점")
     return day.isoformat()
 
 
@@ -197,7 +197,7 @@ def prices_page():
                    f'<time>{escape(w4["week"])} 주</time></div>'
                    f'<div class="outlook-value">{w4["pred"]:,.0f}<small>원/kg</small></div>'
                    + detail_list([("예측 범위", f"{w4['low']:,.0f} ~ {w4['high']:,.0f} 원/kg"),
-                                  ("이번 주 평균 대비", change_text(w4["pred"], forecast["current_price"])),
+                                  ("기준 주 평균 대비", change_text(w4["pred"], forecast["current_price"])),
                                   ("신뢰도", forecast["confidence"])])
                    + '</section>')
 
@@ -212,7 +212,8 @@ def prices_page():
             section("주별 예측", "원/kg")
             markup(detail_list([(f"{w['h']}주 뒤 ({w['week'][5:]})", f"{w['pred']:,} ({w['low']:,}~{w['high']:,})")
                                 for w in forecast["weeks"]]))
-            st.caption(f"이번 주 평균 {forecast['current_price']:,.0f}원 · 모델 {forecast['model_version']}")
+            st.caption(f"기준 주({forecast['base_week'][5:]} 주, 기준일까지 끝난 마지막 주) 평균 "
+                       f"{forecast['current_price']:,.0f}원 · 모델 {forecast['model_version']}")
         section("최근 거래", "원/kg")
         price_ledger(rows)
 

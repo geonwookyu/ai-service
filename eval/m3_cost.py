@@ -28,7 +28,8 @@ def main(weeks: int = 20):
     for w in period:
         p, need = float(df.loc[w, "price"]), c["weekly_need_kg"]
         try:
-            buy = purchase_plan(w.strftime("%Y-%m-%d"), stock_kg=inv_ai)["plan"][0]["buy_kg"]  # 그 주 실제 재고로 계획
+            sat = (w + pd.Timedelta(days=5)).strftime("%Y-%m-%d")   # 그 주 토요일 = 그 주까지 정보로 결정
+            buy = purchase_plan(sat, stock_kg=inv_ai)["plan"][0]["buy_kg"]  # 그 주 실제 재고로 계획
         except Exception as e:   # 예측 실패한 주는 필요량만 구매
             buy = max(need - inv_ai, 0)
             print(f"{w.date()} 예측 실패 → 필요량만 구매 ({e})")

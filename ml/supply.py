@@ -69,6 +69,6 @@ def supply_risk(base_date: str, item: str = "배추") -> dict:
 
 
 if __name__ == "__main__":
-    for d in ["2025-06-16", "2025-07-07", "2025-07-28", "2026-11-02"]:
+    for d in ["2025-06-21", "2025-07-12", "2025-08-02", "2026-11-07"]:
         r = supply_risk(d)
         print(d, r["level"], r["reasons"])

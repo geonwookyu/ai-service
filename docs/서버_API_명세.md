@@ -3,7 +3,8 @@
 - 서버 주소: `http://localhost:8000`
 - 자동 문서(직접 실행 가능): `http://localhost:8000/docs` ← 제출 문서의 "API 목록"으로 캡처해서 사용
 - 아래 응답 예시는 형식 설명용입니다. 숫자는 데이터(실데이터 `data/processed/train.csv`)와 모델 버전에 따라 달라집니다. 실제 값은 `/docs`에서 실행해 확인하세요.
-- 요청 값을 비워 두면 데모 기본값을 씁니다: 기준일 `2025-07-07`(실데이터 2025년 여름 급등 직전 주), 감시·재학습 `2025-11-24`, 가상 김치 공장(`logic/rules.yaml`).
+- **기준 주** = 기준일까지 거래가 다 끝난 마지막 주 (토·일이면 그 주, 월~금이면 직전 주). 주 평균에 기준일 이후 가격이 섞이지 않게 하기 위함.
+- 요청 값을 비워 두면 데모 기본값을 씁니다: 기준일 `2025-07-12`(토, 07-07 주 거래가 끝난 날. 2025년 여름 급등 초입), 감시·재학습 `2025-11-24`, 가상 김치 공장(`logic/rules.yaml`).
 - 모든 호출은 DB `api_log`에 기록되고, 응답 헤더에 처리 시간 `X-Process-Time-ms`가 붙습니다.
 
 ## 한눈에 보기
@@ -51,13 +52,13 @@
   "first_week": "2023-01-02", "last_week": "2026-12-07", "missing_weeks": ["2023-06-12"] }
 ```
 
-## C1. `GET /prices?base_date=2025-07-07&days=30`
+## C1. `GET /prices?base_date=2025-07-12&days=30`
 ```json
-{ "is_practice": false, "rows": [ { "date": "2025-07-05", "price": 1002.2 }, { "date": "2025-07-07", "price": 850.3 } ] }
+{ "is_practice": false, "rows": [ { "date": "2025-07-11", "price": 1239.6 }, { "date": "2025-07-12", "price": 1329.1 } ] }
 ```
 일별 데이터가 없고 주간 파일만 있으면 주 시작일을 `date`로 돌려줍니다.
 
-## C1. `GET /prices/weekly?base_date=2025-07-07&weeks=26`
+## C1. `GET /prices/weekly?base_date=2025-07-12&weeks=26`
 ```json
 { "is_practice": false, "has_volume": false,
   "rows": [ { "week": "2025-07-07", "price": 957.4, "volume_ton": null, "temp": 28.3 } ] }
@@ -88,7 +89,7 @@
 - 실패: `item: "무"` → 422 `지원하지 않는 품목입니다: 무 (지원 품목: 배추)`
 
 ## S2. `POST /forecast/supply`
-요청 `{ "item": "배추", "base_date": "2025-07-07" }`
+요청 `{ "item": "배추", "base_date": "2025-07-12" }`
 ```json
 {
   "item": "배추", "base_week": "2025-07-07", "level": "높음", "signal": "거래량+가격",

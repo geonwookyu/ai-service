@@ -84,9 +84,12 @@ def has_volume() -> bool:
 
 
 def week_of(date: str) -> pd.Timestamp:
-    """날짜가 속한 주의 월요일."""
-    d = pd.Timestamp(date)
-    return (d - pd.Timedelta(days=d.dayofweek)).normalize()
+    """기준일까지 "다 끝난" 마지막 주의 월요일.
+    주 평균은 월~토 거래를 모두 묶은 값이라, 평일 기준일에 그 주 평균을 쓰면 아직 모르는 날의 가격이 섞임.
+    → 토·일이면 그 주, 월~금이면 직전 주를 기준 주로 씀 (기준일 이후 정보 사용 방지)."""
+    d = pd.Timestamp(date).normalize()
+    monday = d - pd.Timedelta(days=d.dayofweek)
+    return monday if d.dayofweek >= 5 else monday - pd.Timedelta(weeks=1)
 
 
 def check_item(item: str):

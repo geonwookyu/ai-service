@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from data import prices
-from ml.features import HORIZONS, make_features
+from ml.features import HORIZONS, VOLUME_FEATURES, make_features
 from ml.train import load_model
 
 
@@ -38,7 +38,9 @@ def forecast(base_date: str, weeks: int = 4, item: str = "배추", version: str 
     prices.check_recent(df, base)                      # 결측이면 여기서 멈춤
     models, meta = load_model(version)
     f = make_features(df)
-    if f.loc[[base], meta["features"]].isna().any(axis=None):
+    # 거래량은 늦게 들어오기도 해서 빈칸이어도 예측함 (XGBoost 가 빈칸을 처리). 가격·기상 입력값은 꼭 있어야 함
+    must = [c for c in meta["features"] if c not in VOLUME_FEATURES]
+    if f.loc[[base], must].isna().any(axis=None):
         raise prices.DataMissingError("입력값을 만들 데이터가 부족합니다 (기준 주 이전 5주 이상 필요).")
 
     rows = predict_rows(f, models, meta, [base])
@@ -58,4 +60,4 @@ def forecast(base_date: str, weeks: int = 4, item: str = "배추", version: str 
 
 if __name__ == "__main__":
     import json
-    print(json.dumps(forecast("2025-07-07"), ensure_ascii=False, indent=2))
+    print(json.dumps(forecast("2025-07-12"), ensure_ascii=False, indent=2))
