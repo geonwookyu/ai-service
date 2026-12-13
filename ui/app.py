@@ -105,7 +105,7 @@ def set_base(day):
     st.session_state.base_input = day       # 입력칸에 바로 보이는 값
 
 
-def base_controls(title):
+def base_controls(title, latest_label="최신 거래일"):
     """페이지 제목 + 기준일 + [최신 거래일] [데모 날짜]. 기준일은 모든 화면이 함께 씀."""
     head, day_col, latest_col, demo_col = st.columns([2.4, 1.3, .9, .9])
     head.markdown(f'<h1 class="page-title">{escape(title)}</h1>', unsafe_allow_html=True)
@@ -113,7 +113,7 @@ def base_controls(title):
         st.session_state.base_input = st.session_state.base
     day = day_col.date_input("기준일", key="base_input",
                              on_change=lambda: st.session_state.update(base=st.session_state.base_input))
-    latest_col.button("최신 거래일", on_click=lambda: set_base(st.session_state.latest_trade),
+    latest_col.button(latest_label, on_click=lambda: set_base(st.session_state.latest_trade),
                       use_container_width=True)
     demo_col.button("데모 날짜", on_click=lambda: set_base(DEMO_DATE), use_container_width=True,
                     help="2025-07-07: 2025년 여름 배추값 급등 직전 주")
@@ -126,15 +126,15 @@ def plot_prices(rows, forecast):
     frame["date"] = pd.to_datetime(frame["date"])
     x = alt.X("date:T", title=None, axis=alt.Axis(format="%m/%d", tickCount=6, labelAngle=0))
     y = alt.Y("price:Q", title=None, scale=alt.Scale(zero=False), axis=alt.Axis(tickCount=5))
-    day_tip = alt.Tooltip("date:T", title="날짜", format="%Y-%m-%d")
+    day_tip = alt.Tooltip("date:T", title="주 시작일", format="%Y-%m-%d")
     history = alt.Chart(frame).encode(x=x, y=y)
     layers = [
         history.mark_line(color=GREEN, strokeWidth=2.7),
         history.mark_point(size=65, opacity=0, filled=True).encode(
-            tooltip=[day_tip, alt.Tooltip("price:Q", title="거래가 (원/kg)", format=",.1f")]),
+            tooltip=[day_tip, alt.Tooltip("price:Q", title="주간 거래가격 (원/kg)", format=",.1f")]),
     ]
     if forecast:
-        target = pd.DataFrame([{"date": pd.Timestamp(w["week"]) + pd.Timedelta(days=2), "price": w["pred"],
+        target = pd.DataFrame([{"date": pd.Timestamp(w["week"]), "price": w["pred"],
                                 "low": w["low"], "high": w["high"], "label": f"{w['h']}주 뒤"}
                                for w in forecast["weeks"]])
         future = alt.Chart(target).encode(x=x, tooltip=[alt.Tooltip("label:N", title="예측"), day_tip,
@@ -157,16 +157,16 @@ def price_ledger(rows):
         delta = "—" if pd.isna(row.change) else format(row.change, "+,.1f")
         parts.append(f"<tr><td>{escape(row.date[5:].replace('-', '.'))}</td>"
                      f"<td>{row.price:,.1f}</td><td>{delta}</td></tr>")
-    markup('<table class="ledger"><caption>최근 거래일 시세 (원/kg)</caption><thead>'
-           '<tr><th>거래일</th><th>경락가</th><th>직전 대비</th></tr></thead><tbody>'
+    markup('<table class="ledger"><caption>최근 주간 시세 (원/kg)</caption><thead>'
+           '<tr><th>기준 주</th><th>평균가격</th><th>직전 주 대비</th></tr></thead><tbody>'
            + "".join(parts) + "</tbody></table>")
-    with st.expander(f"전체 {len(prices)}거래일 보기"):
-        prices = prices.rename(columns={"date": "거래일", "price": "원/kg", "change": "직전 대비 (원/kg)"})
+    with st.expander(f"전체 {len(prices)}주 보기"):
+        prices = prices.rename(columns={"date": "기준 주", "price": "원/kg", "change": "직전 주 대비 (원/kg)"})
         st.dataframe(prices.iloc[::-1], hide_index=True, use_container_width=True)
 
 
 def prices_page():
-    base = base_controls("배추 시세와 4주 예측")
+    base = base_controls("배추 시세와 4주 예측", latest_label="최신 집계 주")
     period = st.radio("조회 기간", [30, 90, 180], index=1, horizontal=True, format_func=lambda n: f"{n}일",
                       key="price_period")
     recent = call("GET", "/prices", params={"base_date": base, "days": period})
@@ -182,14 +182,14 @@ def prices_page():
     quote, outlook = st.columns([1.65, 1])
     with quote:
         last = rows[-1]
-        label = "연습용 시세" if recent["is_practice"] else "가락시장 경락가 · 상 등급 · 10kg 망대 환산"
+        label = "연습용 시세" if recent["is_practice"] else "전국 도매시장 배추 주간 가중평균가격 (농넷)"
         markup(f'<div class="quote"><p>{label}</p><strong>{last["price"]:,.1f}</strong><span>원/kg</span></div>')
         comparison = ""
         if len(rows) > 1:
             prev = rows[-2]["price"]
-            comparison = (f' <span class="quote-change">직전 거래일 대비 {last["price"] - prev:+,.1f}원 '
+            comparison = (f' <span class="quote-change">직전 집계 주 대비 {last["price"] - prev:+,.1f}원 '
                           f'({change_text(last["price"], prev)})</span>')
-        markup(f'<p class="quote-date">{escape(last["date"])} 거래{comparison}</p>')
+        markup(f'<p class="quote-date">{escape(last["date"])} 주{comparison}</p>')
     with outlook:
         if forecast:
             w4 = forecast["weeks"][-1]
@@ -204,7 +204,7 @@ def prices_page():
     plot, side = st.columns([1.85, 1], gap="large")
     with plot:
         section("가격 추이와 1~4주 예측", "원/kg")
-        markup('<div class="plot-key"><span class="line-key">거래가 (일별)</span>'
+        markup('<div class="plot-key"><span class="line-key">거래가격 (주별)</span>'
                '<span class="range-key">주 평균 예측가 · 범위</span></div>')
         plot_prices(rows, forecast)
     with side:
@@ -213,7 +213,7 @@ def prices_page():
             markup(detail_list([(f"{w['h']}주 뒤 ({w['week'][5:]})", f"{w['pred']:,} ({w['low']:,}~{w['high']:,})")
                                 for w in forecast["weeks"]]))
             st.caption(f"이번 주 평균 {forecast['current_price']:,.0f}원 · 모델 {forecast['model_version']}")
-        section("최근 거래", "원/kg")
+        section("최근 주간 거래 현황", "원/kg")
         price_ledger(rows)
 
 
