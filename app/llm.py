@@ -21,13 +21,24 @@ def generate(system: str, user: str, purpose: str) -> str | None:
             api_key=config.OPENAI_API_KEY or "not-needed-for-local",
             base_url=config.LLM_BASE_URL,
         )
-        resp = client.chat.completions.create(
-            model=config.LLM_MODEL,
-            temperature=0,
-            max_tokens=500,  # 비용 폭주 방지
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        )
-        text = resp.choices[0].message.content
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        # 모델마다 받는 옵션이 다름: 최신 GPT(5 이상)는 max_completion_tokens 만 받고 temperature 고정을 거부하기도 함
+        # → 새 방식으로 먼저 부르고, 거부하면 옵션을 바꿔 다시 부름 (비용 폭주 방지를 위해 길이 제한은 항상 둠)
+        attempts = [
+            {"max_completion_tokens": 1500, "temperature": 0},
+            {"max_completion_tokens": 1500},
+            {"max_tokens": 500, "temperature": 0},
+        ]
+        resp, last_error = None, None
+        for opts in attempts:
+            try:
+                resp = client.chat.completions.create(model=config.LLM_MODEL, messages=messages, **opts)
+                break
+            except Exception as e:  # 옵션 거부(400)면 다음 방식으로, 인증·연결 오류도 마지막에 함께 처리
+                last_error = e
+        if resp is None:
+            raise last_error
+        text = (resp.choices[0].message.content or "").strip() or None
         usage = resp.usage
         in_tok = getattr(usage, "prompt_tokens", 0) or 0
         out_tok = getattr(usage, "completion_tokens", 0) or 0

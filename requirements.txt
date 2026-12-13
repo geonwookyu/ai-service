@@ -1,4 +1,5 @@
-# 공통 (Python 3.11 기준)
+# Common packages (Python 3.11)
+# Keep this file ASCII only: pip on Korean Windows (cp949) fails on non-ASCII text.
 fastapi>=0.110
 uvicorn[standard]>=0.29
 pydantic>=2.6
@@ -8,15 +9,15 @@ pyyaml>=6.0
 pandas>=2.2
 streamlit>=1.35
 
-# 예측 모델 (ml/)
+# Forecast model (ml/)
 scikit-learn>=1.4
 xgboost>=2.0
 joblib>=1.3
-scipy>=1.11            # 구매 최적화 (선형계획법)
+scipy>=1.11            # purchase optimization (linear programming)
 
-# 문서 검색 (rag/) - FAISS를 쓸 때 주석 해제
+# Document search (rag/) - uncomment to use FAISS
 # faiss-cpu>=1.8
 # sentence-transformers>=3.0
 
-# LLM (OpenAI 또는 OpenAI 호환 로컬 서버)
+# LLM (OpenAI or OpenAI-compatible gateway / local server)
 openai>=1.30
