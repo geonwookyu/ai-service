@@ -121,51 +121,7 @@ def base_controls(title):
     return day.isoformat()
 
 
-# ---------- D1 가격 예측 (S1) ----------
-def plot_prices(rows, forecast):
-    frame = pd.DataFrame(rows)
-    frame["date"] = pd.to_datetime(frame["date"])
-    x = alt.X("date:T", title=None, axis=alt.Axis(format="%m/%d", tickCount=6, labelAngle=0))
-    y = alt.Y("price:Q", title=None, scale=alt.Scale(zero=False), axis=alt.Axis(tickCount=5))
-    day_tip = alt.Tooltip("date:T", title="날짜", format="%Y-%m-%d")
-    history = alt.Chart(frame).encode(x=x, y=y)
-    layers = [
-        history.mark_line(color=GREEN, strokeWidth=2.7),
-        history.mark_point(size=65, opacity=0, filled=True).encode(
-            tooltip=[day_tip, alt.Tooltip("price:Q", title="거래가 (원/kg)", format=",.1f")]),
-    ]
-    if forecast:
-        target = pd.DataFrame([{"date": pd.Timestamp(w["week"]) + pd.Timedelta(days=2), "price": w["pred"],
-                                "low": w["low"], "high": w["high"], "label": f"{w['h']}주 뒤"}
-                               for w in forecast["weeks"]])
-        future = alt.Chart(target).encode(x=x, tooltip=[alt.Tooltip("label:N", title="예측"), day_tip,
-            alt.Tooltip("price:Q", title="예측가", format=",.0f"), alt.Tooltip("low:Q", title="하한", format=",.0f"),
-            alt.Tooltip("high:Q", title="상한", format=",.0f")])
-        layers.extend([
-            future.mark_area(color=ORANGE, opacity=.12).encode(y="low:Q", y2="high:Q"),
-            future.mark_rule(color=ORANGE, strokeWidth=2).encode(y="low:Q", y2="high:Q"),
-            future.mark_line(color=ORANGE, strokeDash=[4, 3]).encode(y=y),
-            future.mark_point(color=ORANGE, filled=True, shape="diamond", size=115).encode(y=y),
-        ])
-    st.altair_chart(chart_style(alt.layer(*layers)), theme=None, use_container_width=True)
-
-
-def price_ledger(rows):
-    prices = pd.DataFrame(rows)[["date", "price"]]
-    prices["change"] = prices["price"].diff()
-    parts = []
-    for row in prices.tail(7).iloc[::-1].itertuples():
-        delta = "—" if pd.isna(row.change) else format(row.change, "+,.1f")
-        parts.append(f"<tr><td>{escape(row.date[5:].replace('-', '.'))}</td>"
-                     f"<td>{row.price:,.1f}</td><td>{delta}</td></tr>")
-    markup('<table class="ledger"><caption>최근 거래일 시세 (원/kg)</caption><thead>'
-           '<tr><th>거래일</th><th>경락가</th><th>직전 대비</th></tr></thead><tbody>'
-           + "".join(parts) + "</tbody></table>")
-    with st.expander(f"전체 {len(prices)}거래일 보기"):
-        prices = prices.rename(columns={"date": "거래일", "price": "원/kg", "change": "직전 대비 (원/kg)"})
-        st.dataframe(prices.iloc[::-1], hide_index=True, use_container_width=True)
-
-
+# ---------- D1 가격 예측 (S1) + D2 공급 위험 (S2) ----------
 def kpi(title, value, sub="", tone="", extra=""):
     return (f'<div class="kpi {tone}"><h3>{escape(title)}</h3><div class="v {tone}">{value}</div>'
             + (f'<p class="sub">{sub}</p>' if sub else "") + extra + "</div>")
@@ -249,34 +205,6 @@ def market_page():
         markup(detail_list(entries))
         st.caption(f"모델 {forecast['model_version']} · 기준값은 logic/rules.yaml")
 
-    # 3) 일별 시세는 필요할 때만
-    with st.expander("일별 시세와 최근 거래 보기"):
-        prices_section(base)
-
-
-def prices_section(base):
-    period = st.radio("조회 기간", [30, 90, 180], index=1, horizontal=True, format_func=lambda n: f"{n}일",
-                      key="price_period")
-    recent = call("GET", "/prices", params={"base_date": base, "days": period})
-    forecast = call("POST", "/forecast/price", json={"base_date": base, "weeks": 4})
-    rows = recent["rows"] if recent else []
-    practice_note(recent)
-    if recent is not None and not rows:
-        st.info(f"기준일 이전 {period}일에 가격 자료가 없습니다. 다른 기준일을 선택하세요.")
-        return forecast
-    if not rows:
-        return forecast
-
-    plot, side = st.columns([1.85, 1], gap="large")
-    with plot:
-        section("가격 추이와 1~4주 예측", "원/kg")
-        markup('<div class="plot-key"><span class="line-key">거래가 (일별)</span>'
-               '<span class="range-key">주 평균 예측가 · 범위</span></div>')
-        plot_prices(rows, forecast)
-    with side:
-        section("최근 거래", "원/kg")
-        price_ledger(rows)
-    return forecast
 
 
 # ---------- D3 구매 계획 (S3) + D4 원가 (S4) ----------
