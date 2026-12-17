@@ -1,0 +1,37 @@
+/* 보고서에서만 적용 */
+.purchase {background:white;color:#19352d;border:1px solid #d7e3dc;border-radius:14px;overflow:hidden;
+  font:15px/1.6 "Segoe UI","Malgun Gothic",sans-serif; font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+.purchase header {background:linear-gradient(114deg,#0b392e,#155b45);color:#fff;padding:17px 30px 22px;position:relative}
+.purchase .stamp,.purchase h3 {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.purchase .stamp {font-size:14px;color:#d2e9df;border-bottom:1px solid #ffffff36;padding-bottom:12px}
+.purchase b {font-size:13px;padding:3px 12px;border-radius:16px;background:#dcf4e4;color:#15523d;white-space:nowrap}
+.purchase .figures {display:grid;grid-template-columns:repeat(3,1fr);margin-top:16px;font-size:14px;color:#dbede5}
+.purchase .figures>div+div {border-left:1px solid #ffffff36;padding-left:10%}
+.purchase strong {display:block;font-size:clamp(23px,2.3vw,35px);font-weight:650;line-height:1.35;color:white;letter-spacing:-.025em}
+.purchase .figures>div:last-child strong {color:#cbf48b}
+.purchase em {font-size:16px;font-style:normal;font-weight:500;margin-left:6px}
+.purchase .pair {display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);gap:36px;padding:20px 30px;border-bottom:1px solid #dbe5df}
+.purchase .pair section {min-width:0}
+.purchase h3 {font-size:18px;font-weight:700;letter-spacing:-.035em;margin:0 0 10px;padding:0;color:#17372d}
+.purchase small {display:block;font-size:13px;letter-spacing:0;color:#52695e;font-weight:400}
+.purchase .high {color:#9b351d;background:#ffebe3}
+.purchase .medium {color:#81510a;background:#fff2d1}
+.purchase .reason {margin:0 0 14px;padding:0 0 14px;border-bottom:1px solid #dde5df}
+.purchase .scroll {overflow-x:auto;margin-bottom:10px}
+.purchase table {width:100%;border-collapse:collapse;white-space:nowrap;margin:0;font-size:14px}
+.purchase :is(th,td) {border:0;border-bottom:1px solid #e3eae5;text-align:right;padding:8px 9px}
+.purchase :is(th,td):first-child {text-align:left}
+.purchase th {background:#f5f8f6;color:#4e675b;font-weight:550;font-size:13px}
+.purchase .focus td {background:#e6f5eb;color:#10563c;font-weight:700}
+.purchase td:nth-child(3):not(:last-child),.purchase section:nth-child(2) td:last-child {font-weight:650}
+.purchase footer {padding:18px 30px;background:#f7f9f6;font-size:14px}
+.purchase footer>div {display:flex;justify-content:space-between;gap:8px;padding:3px 0;flex-wrap:wrap}
+.purchase footer a {color:#145f49;text-underline-offset:3px}
+@media(max-width:1000px){.purchase .pair{grid-template-columns:1fr;gap:20px}}
+@media(max-width:680px){
+  .purchase header,.purchase .pair,.purchase footer{padding:15px}
+  .purchase .figures{display:block}
+  .purchase .figures>div,.purchase .figures>div+div{display:flex;align-items:center;justify-content:space-between;border:0;padding:4px 0}
+  .purchase h3{font-size:16px}.purchase .stamp{font-size:12px}
+  .purchase :is(th,td){font-size:12px;padding:6px}
+}

@@ -9,6 +9,7 @@
      (demo 모드·LLM 오류 때는 정해진 문장 틀 사용)
   5) 승인 대기(pending)로 저장 → 담당자가 /approval/{plan_id} 로 확정
 """
+from datetime import date, timedelta
 import json
 import re
 
@@ -47,13 +48,37 @@ def _template(fc, sup, plan, cost) -> str:
     buys = ", ".join(f"{r['label']} {r['buy_kg']:,.0f}kg" for r in plan["plan"] if r["buy_kg"] > 0)
     base_s = next(s for s in cost["scenarios"] if s["scenario"] == "기준")
     worst = next(s for s in cost["scenarios"] if s["scenario"] == "비관")
-    return (f"배추 도매가는 현재 {fc['current_price']:,.0f}원/kg이며 4주 뒤 {w4['pred']:,.0f}원/kg"
+    return (f"배추 도매가는 현재 {fc['current_price']:,.1f}원/kg이며 4주 뒤 {w4['pred']:,.0f}원/kg"
             f"(구간 {w4['low']:,.0f}~{w4['high']:,.0f}원)으로 예측됩니다(신뢰도 {fc['confidence']}). "
             f"공급 위험은 '{sup['level']}'입니다: {'; '.join(sup['reasons'])}. "
             f"총비용이 가장 낮은 구매 계획은 {buys}이며, 총비용 {plan['total_cost_won']:,.0f}원으로 "
             f"매주 필요량만 사는 방식({plan['baseline_cost_won']:,.0f}원) 대비 {plan['saving_pct']}% 절감이 예상됩니다. "
             f"기준 시나리오 이익률은 {base_s['margin_pct']}%, 비관 시나리오는 {worst['margin_pct']}%입니다. "
             f"최종 구매는 담당자 승인 후 확정됩니다.")
+
+
+# 주간 구매계획에 오래된 계절성 기사가 섞이지 않도록 최근 90일만 사용
+SOURCE_DAYS = 90
+
+
+def report_sources(query, base_date):
+    end = date.fromisoformat(base_date)
+    start = end - timedelta(days=SOURCE_DAYS - 1)
+    sources, seen = [], set()
+    for hit in search(query, k=100, until=base_date):
+        try:
+            published = date.fromisoformat(hit["date"])
+        except (TypeError, ValueError):
+            continue
+        link = re.search(r"https?://\S+", hit["source"])
+        key = link.group().split("#")[0] if link else (hit["title"], hit["date"])
+        if hit.get("is_dummy") or not start <= published <= end or key in seen:
+            continue
+        seen.add(key)
+        sources.append({k: hit[k] for k in ("title", "source", "date", "snippet")})
+        if len(sources) == 3:
+            break
+    return sources
 
 
 def make_report(base_date: str, **company_kw) -> dict:
@@ -64,8 +89,7 @@ def make_report(base_date: str, **company_kw) -> dict:
     cost = tools.cost_simulation(base_date, plan=plan, fc=fc)
     # 2) 근거 (코드)
     query = "배추 가격 상승 원인 공급 출하 " + " ".join(sup["reasons"])
-    hits = search(query, until=base_date)   # 기준일 이후에 나온 자료는 근거로 쓰지 않음
-    sources = [{k: h[k] for k in ("title", "source", "date", "snippet")} for h in hits]
+    sources = report_sources(query, base_date)
 
     numbers = {"가격예측": fc, "공급위험": sup, "구매계획": {k: plan[k] for k in ("plan", "total_cost_won", "baseline_cost_won", "saving_pct")},
                "원가": cost["scenarios"]}
@@ -92,8 +116,17 @@ def make_report(base_date: str, **company_kw) -> dict:
     if not sources:
         report += " (관련 근거 없음: 가격 변동 원인 자료를 찾지 못했습니다.)"
 
-    payload = {"forecast": fc, "supply": sup, "plan": plan, "cost": cost, "sources": sources,
+    payload = {"base_date": base_date, "source_days": SOURCE_DAYS, "forecast": fc, "supply": sup, "plan": plan, "cost": cost, "sources": sources,
                "report": report, "report_source": report_source, "blocked": blocked,
-               "number_check_passed": not check_numbers(report, allowed)}
+               "number_check_passed": report_source != "numbers_only" and not check_numbers(report, allowed)}
+    if report_source == "template":
+        company = plan["company"]
+        saved = plan["baseline_cost_won"] - plan["total_cost_won"]
+        opinion = (f'이번 주 재고 {company["stock_kg"]:,.0f}kg과 주간 필요량 {company["weekly_need_kg"]:,.0f}kg을 반영해 '
+                   f'{plan["plan"][0]["buy_kg"]:,.0f}kg 구매를 권장합니다. '
+                   f'매주 부족한 물량만 구매할 때의 총비용은 {plan["baseline_cost_won"]:,}원입니다. '
+                   f'권장안은 보관비를 포함해 {saved:,}원을 절감할 것으로 예상됩니다.')
+        if not check_numbers(opinion, allowed | allowed_numbers(company, saved)):
+            payload["purchase_opinion"] = opinion
     pid = db.save_plan(fc["base_week"], payload)
     return {"plan_id": pid, **payload, "needs_review": True, "status": "pending"}

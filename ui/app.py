@@ -320,54 +320,10 @@ def buying_page():
 
 # ---------- D5 보고서·승인 (S5, C7) ----------
 def report_page():
-    base = base_controls("구매전략 보고서와 승인")
-    company = st.session_state.get("company", COMPANY_DEFAULT)
-    review, archive = st.columns([1.75, 1], gap="large")
-    with review:
-        st.caption(f"공장 정보: 재고 {company['stock_kg']:,.0f}kg · 주간 필요량 {company['weekly_need_kg']:,.0f}kg · "
-                   f"저장 한도 {company['max_storage_kg']:,.0f}kg (구매 계획 화면에서 변경)")
-        if st.button("보고서 만들기", type="primary"):
-            st.session_state.report = call("POST", "/report", json={"base_date": base, **company})
-        r = st.session_state.get("report")
-        if r:
-            section(f"구매 계획 #{r['plan_id']}", STATUS.get(r["status"], r["status"]))
-            practice_note(r["forecast"])
-            st.write(plain(r["report"]))
-            writer = {"llm": "LLM", "template": "정해진 문장 틀 (LLM 미연결)", "numbers_only": "수치 표만"}
-            st.caption(f"문장 작성: {writer.get(r['report_source'], r['report_source'])}"
-                       f" · 수치 검증 {'통과' if r['number_check_passed'] else '실패'}")
-            with st.expander("근거 자료"):
-                if r["sources"]:
-                    show_sources(r["sources"])
-                else:
-                    st.write("관련 근거 없음")
-            if r["status"] == "pending":
-                yes, no, _ = st.columns([1, 1, 3])
-                decision = None
-                if yes.button("승인", type="primary"):
-                    decision = "approved"
-                if no.button("반려"):
-                    decision = "rejected"
-                if decision:
-                    result = call("POST", f"/approval/{r['plan_id']}", json={"decision": decision})
-                    if result:
-                        r["status"] = result["status"]
-                        st.rerun()
-            elif r["status"] == "approved":
-                st.success("승인되어 구매 계획이 확정되었습니다.")
-            else:
-                st.warning("반려했습니다.")
-    with archive:
-        section("구매 계획·승인 이력")
-        history = call("GET", "/history")
-        if history:
-            table = pd.DataFrame(history).rename(columns={"plan_id": "번호", "base_week": "기준 주", "status": "상태",
-                                                          "approver": "담당자", "decided_at": "처리 시각"})
-            table["상태"] = table["상태"].replace(STATUS)
-            st.dataframe(table[["번호", "기준 주", "상태", "담당자", "처리 시각"]], hide_index=True,
-                         use_container_width=True)
-        elif history == []:
-            st.caption("아직 등록된 계획이 없습니다.")
+    from purchase_report import review_report
+
+    base = base_controls("구매전략 보고서")
+    review_report(call, base, st.session_state.get("company", COMPANY_DEFAULT), STATUS)
 
 
 # ---------- D6 성능 관리 (S6) ----------

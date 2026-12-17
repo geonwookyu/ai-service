@@ -127,6 +127,14 @@ def api_report(req: ReportRequest):
     return make_report(req.base_date, **_company(req))
 
 
+@app.get("/report/{plan_id}", summary="저장된 보고서와 처리 상태 조회")
+def api_saved_report(plan_id: int):
+    report = db.saved_report(plan_id)
+    if not report:
+        raise HTTPException(status_code=404, detail="해당 보고서가 없습니다.")
+    return report
+
+
 # ---------- C6 감시·재학습 (S6) ----------
 @app.get("/monitor/metrics", summary="S6 최근 8주 예측 오차(WAPE)와 기준 초과 여부")
 def api_metrics(base_date: str = "2025-11-24"):
@@ -153,7 +161,8 @@ def api_approval(plan_id: int, req: ApprovalRequest):
         raise HTTPException(status_code=404, detail="해당 구매 계획이 없습니다.")
     if plan["status"] != "pending":
         raise HTTPException(status_code=409, detail=f"이미 처리된 계획입니다 (현재 상태: {plan['status']}).")
-    db.decide(plan_id, req.decision, req.approver, req.comment)
+    if not db.decide(plan_id, req.decision, req.approver, req.comment):
+        raise HTTPException(status_code=409, detail="이미 처리된 계획입니다.")
     return {"plan_id": plan_id, "status": req.decision}
 
 

@@ -10,18 +10,21 @@
 """
 import json
 import sqlite3
+from contextlib import closing, contextmanager
 from datetime import datetime
 
 from app.config import DB_PATH
 
 
+@contextmanager
 def _conn():
     new = not DB_PATH.exists()
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    if new:  # app.db 를 지워도 다음 요청 때 표를 다시 만듦
-        _create(conn)
-    return conn
+    # sqlite3의 with 블록은 트랜잭션만 마치므로 연결도 명시적으로 닫는다.
+    with closing(sqlite3.connect(DB_PATH)) as conn, conn:
+        conn.row_factory = sqlite3.Row
+        if new:
+            _create(conn)
+        yield conn
 
 
 def init_db():
@@ -68,11 +71,26 @@ def get_plan(pid: int):
         return dict(row) if row else None
 
 
+def saved_report(pid: int):
+    with _conn() as c:
+        row = c.execute(
+            "SELECT p.payload, p.status, p.created_at, a.approver, a.decided_at "
+            "FROM plans p LEFT JOIN approvals a ON a.plan_id=p.id WHERE p.id=?", (pid,)
+        ).fetchone()
+    if not row:
+        return None
+    data = dict(row)
+    return {**json.loads(data.pop("payload")), **data, "plan_id": pid}
+
+
 def decide(pid: int, decision: str, approver: str, comment: str):
     with _conn() as c:
-        c.execute("UPDATE plans SET status = ? WHERE id = ?", (decision, pid))
+        updated = c.execute("UPDATE plans SET status = ? WHERE id = ? AND status = 'pending'", (decision, pid))
+        if not updated.rowcount:
+            return False
         c.execute("INSERT INTO approvals (plan_id, decision, approver, comment, decided_at) VALUES (?, ?, ?, ?, ?)",
                   (pid, decision, approver, comment, now()))
+        return True
 
 
 def history(limit: int = 20):
