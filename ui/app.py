@@ -148,7 +148,7 @@ def market_page():
                    "가락시장 경락가 · 상 등급 · 주 평균"), unsafe_allow_html=True)
     b.markdown(kpi(f"4주 뒤 예측 ({w4['week'][5:]} 주)",
                    f"{w4['pred']:,.0f}<small>원/kg · {change_text(w4['pred'], forecast['current_price'])}</small>",
-                   f"예측은 보통 ±{w4['err_pct']}% 정도 틀렸습니다 → "
+                   f"예측과 실제는 보통 ±{w4['err_pct']}% 정도 차이가 났습니다 → "
                    f"{w4['low']:,.0f} ~ {w4['high']:,.0f}원 (신뢰도 {forecast['confidence']})", "accent"),
                unsafe_allow_html=True)
     reasons = "".join(f"<li>{escape(r)}</li>" for r in risk["reasons"])
@@ -279,7 +279,7 @@ def buying_page():
                  + "".join(f"<td class='num {cls[s]}'>{cells[s][k]}</td>" for s in SCENARIOS) + "</tr>")
     markup(f'<table class="scen-table"><thead><tr><th>항목</th><th>계산식</th>{head}</tr></thead><tbody>{body}</tbody></table>')
     st.caption("공장 값(재고·필요량·창고 한도·보관비)과 단가(양념·인건비 등, 납품가)는 가정 값입니다.")
-    st.info("**왜 세 가지인가요?** 가격 예측은 보통 몇십 % 정도 틀립니다. 그래서 배추값을 그만큼 낮게(낙관)·"
+    st.info("**왜 세 가지인가요?** 예측과 실제 가격은 보통 몇십 % 정도 차이가 납니다(4주 뒤 약 23%). 그래서 배추값을 그만큼 낮게(낙관)·"
             "예측대로(기준)·그만큼 높게(비관) 넣어 구매 계획을 세 번 짰습니다. "
             "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
 
