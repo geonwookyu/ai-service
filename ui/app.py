@@ -148,7 +148,8 @@ def market_page():
                    "가락시장 경락가 · 상 등급 · 주 평균"), unsafe_allow_html=True)
     b.markdown(kpi(f"4주 뒤 예측 ({w4['week'][5:]} 주)",
                    f"{w4['pred']:,.0f}<small>원/kg · {change_text(w4['pred'], forecast['current_price'])}</small>",
-                   f"범위 {w4['low']:,.0f} ~ {w4['high']:,.0f}원 · 신뢰도 {forecast['confidence']}", "accent"),
+                   f"예측은 틀릴 수 있어요. 지난 기록으로 보면 10번 중 8번은 "
+                   f"{w4['low']:,.0f} ~ {w4['high']:,.0f}원 사이였습니다 (신뢰도 {forecast['confidence']})", "accent"),
                unsafe_allow_html=True)
     reasons = "".join(f"<li>{escape(r)}</li>" for r in risk["reasons"])
     c.markdown(kpi("공급 위험", escape(risk["level"]), f"판단: {escape(risk['signal'])} + 기상",
@@ -252,7 +253,11 @@ def buying_page():
                              ("김치 이익률", f"{margin[s]:.1f}%" if s in margin else "-")])
         col.markdown(kpi(label[s], f"{p['plan'][0]['buy_kg']:,.0f}<small>kg 이번 주 구매</small>",
                          tone=tone[s], extra=extra), unsafe_allow_html=True)
-    st.caption("낙관·기준·비관 = 가격 예측 범위의 아래쪽 · 예측값 · 위쪽 가격. 이익률은 기준 계획대로 샀을 때 배추값이 그렇게 가는 경우.")
+    st.info("**왜 세 가지인가요?** 가격 예측은 틀릴 수 있습니다. 그래서 지난 기록에서 예측이 낮게·높게 틀렸던 만큼 "
+            "배추값을 낮춰 보고(낙관), 예측대로 두고(기준), 높여 보고(비관) 구매 계획을 세 번 짰습니다. "
+            "지난 기록으로는 10번 중 8번은 실제 가격이 낙관과 비관 사이였습니다. "
+            "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
+    st.caption("김치 이익률: 기준 계획대로 샀을 때, 배추값이 각 경우처럼 가면 남는 이익률입니다.")
 
     # 2) 주차별 구매량 비교 (막대) - 오를수록 앞당겨 사는 모습이 보임
     first = plans["기준"]["plan"]
