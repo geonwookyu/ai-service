@@ -1,7 +1,7 @@
 """화면 (Streamlit). 담당: 프론트(karo-oo) 디자인·시세 화면 / 통합: 백엔드 (D1~D7 기능 연결). Codex·Claude 작성 보조.
 
 메뉴 순서 = 데모 장면 순서
-  가격·공급 위험(D1, D2) · 구매 계획·원가(D3, D4) · 보고서·승인(D5) · 성능 관리(D6) · Agent 질문(D7)
+  가격 예측·공급 위험(D1, D2) · 구매 계획·원가(D3, D4) · 보고서·승인(D5) · 성능 관리(D6) · Agent 질문(D7)
 기준일: 처음에는 최신 거래일(운영 방식). [데모 날짜] 를 누르면 2025-07-12(토) (기준 주 = 07-07 주, 여름 급등 초입).
 
 실행:  streamlit run ui/app.py   (서버를 먼저 켜 두세요: uvicorn app.main:app --port 8000)
@@ -132,7 +132,7 @@ RISK_TONE = {"높음": "high", "보통": "mid", "낮음": "low"}
 
 def market_page():
     """D1 + D2: 요약 카드 3장(지금 가격 · 4주 뒤 예측 · 공급 위험) → 주 단위 차트 하나 → 자세히."""
-    base = base_controls("배추 가격과 공급 위험")
+    base = base_controls("배추 가격 예측과 공급 위험")
     forecast = call("POST", "/forecast/price", json={"base_date": base, "weeks": 4})
     risk = call("POST", "/forecast/supply", json={"base_date": base})
     weekly = call("GET", "/prices/weekly", params={"base_date": base, "weeks": 26})
@@ -377,7 +377,7 @@ css = Path(__file__).with_name("market.css").read_text(encoding="utf-8")
 markup(f"<style>{css}</style>")
 brand, nav = st.columns([1, 3])
 brand.markdown('<div class="brand"><i aria-hidden="true"></i>배추 구매 도우미</div>', unsafe_allow_html=True)
-PAGES = {"가격·공급 위험": market_page, "구매 계획·원가": buying_page,
+PAGES = {"가격 예측·공급 위험": market_page, "구매 계획·원가": buying_page,
          "보고서·승인": report_page, "성능 관리": monitor_page, "Agent 질문": questions_page}
 choice = nav.radio("업무 메뉴", list(PAGES), horizontal=True, label_visibility="collapsed", key="desk_nav")
 if "latest_trade" not in st.session_state:
