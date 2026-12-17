@@ -78,8 +78,7 @@ streamlit run ui/app.py
 
 **보고서·승인 메뉴**에서 기준일과 공장 조건을 확인하고 **보고서 만들기**를 누릅니다. 첫 접속 시 최신 거래일이 선택됩니다. **데모 날짜**는 2025-07-12이며, 기준 주는 거래가 끝난 마지막 주의 월요일입니다.
 
-- **PDF 저장**으로 현재 보고서를 내려받습니다. 승인 또는 반려 후 다시 저장하면 처리 상태와 시각이 표시됩니다.
-- **구매 계획·승인 이력**에서 최근 20건을 다시 열 수 있습니다. 화면의 기준일이나 공장 조건이 다르거나 기준일이 기록되지 않은 기존 보고서는 열람과 저장만 가능합니다.
+- **구매 계획·승인 이력**에서 최근 20건을 다시 열 수 있습니다. 화면의 기준일이나 공장 조건이 다르거나 기준일이 기록되지 않은 기존 보고서는 열람만 가능합니다.
 - 근거는 기준일을 포함한 최근 90일 자료에서 중복을 제외하고 최대 3건까지 표시합니다. 관련 자료가 없으면 그 사실을 표시합니다.
 
 각 기능만 따로 확인할 때 (서버 없이):
@@ -160,7 +159,7 @@ python -m eval.m4_report      # M4 수치 일치율·출처 표시율, 거절 �
 | `app/llm.py`, `rag/ask.py` | C5 | 직접 작성 (프롬프트 구조 수업 13차시 참고) | |
 | `rag/search.py` | C5 | 직접 작성 (수업 17-2·18-2 내용을 TF-IDF로 구현) | |
 | `ui/app.py`, `ui/market.css` | C5 | 직접 작성 (Codex·Claude 보조) | 프론트 (karo-oo) 디자인, 백엔드 기능 연결 |
-| `ui/purchase_report.py`, `ui/report.css`, `ui/report_pdf.py` | C5 | 직접 작성 (Codex 보조, PDF는 ReportLab 사용) | 프론트 (karo-oo) |
+| `ui/purchase_report.py`, `ui/report.css` | C5 | 직접 작성 (Codex 보조) | 프론트 (karo-oo) |
 | `eval/*` | M1~M4 | 직접 작성 | |
 | 외부 오픈소스 | | FastAPI, Streamlit, XGBoost, scikit-learn, scipy, pandas, OpenAI SDK | |
 

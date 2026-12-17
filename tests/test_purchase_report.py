@@ -11,7 +11,7 @@ from app.main import api_approval, api_saved_report
 from app.schemas import ApprovalRequest
 
 with patch.object(sys, "path", [*sys.path, str(Path(__file__).resolve().parents[1] / "ui")]):
-    from purchase_report import matches, render_pdf, summary
+    from purchase_report import matches, summary
 
 
 class ReportTests(TestCase):
@@ -22,7 +22,7 @@ class ReportTests(TestCase):
         self.generate = self.enterContext(patch.object(report.llm, "generate", return_value=None))
         db.init_db()
 
-    def test_review_and_export(self):
+    def test_review_and_history(self):
         for decision in ("approved", "rejected"):
             created = report.make_report("2025-07-12", stock_kg=3000)
             pid = created["plan_id"]
@@ -39,7 +39,7 @@ class ReportTests(TestCase):
             self.assertTrue(saved["decided_at"])
             view = summary(saved, {"approved": "승인", "rejected": "반려"})
             self.assertEqual(view["tables"][0][2][0][1], f'{saved["forecast"]["current_price"]:,.1f}')
-            self.assertTrue(render_pdf(view).startswith(b"%PDF"))
+            self.assertIn(saved["approver"], view["decision"])
 
     def test_source_window_and_duplicates(self):
         def item(day, slug):

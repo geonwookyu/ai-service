@@ -6,8 +6,6 @@ from pathlib import Path
 
 import streamlit as st
 
-from report_pdf import render_pdf
-
 
 def matches(report, base, company):
     saved = report["plan"]["company"]
@@ -124,7 +122,7 @@ def review_report(call, base, company, status):
     if ss.get("review_context") != context:
         ss.review_context = context
         ss.review_id = None
-    create, info, download = st.columns([1.1, 4.4, 1.1])
+    create, info = st.columns([1, 5])
     info.write(f'재고 {company["stock_kg"]:,.0f}kg　·　주간 필요량 {company["weekly_need_kg"]:,.0f}kg　·　'
                  f'저장 한도 {company["max_storage_kg"]:,.0f}kg　·　보관비 {company["holding_won_per_kg_week"]:g}원/kg·주')
     if create.button("보고서 만들기", type="primary", use_container_width=True):
@@ -148,13 +146,6 @@ def review_report(call, base, company, status):
             if d["practice"]:
                 st.warning("연습용 데이터입니다. 실제 구매에 사용하지 마세요.")
             display(d)
-            try:
-                pdf = render_pdf(d)
-            except (ImportError, OSError) as e:
-                st.warning(f"PDF 저장 환경을 확인해 주세요. {e}")
-            else:
-                download.download_button("PDF 저장", pdf, f'배추_구매전략_{r.get("base_date", r["forecast"]["base_week"])}_{r["plan_id"]}.pdf',
-                                         "application/pdf", use_container_width=True)
             if r["status"] == "pending" and valid:
                 a,b,c = st.columns([1,1,5])
                 pid = r["plan_id"]
