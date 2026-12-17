@@ -259,35 +259,39 @@ def buying_page():
             "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
 
     # 계산 방법: 카드의 숫자가 어떻게 나왔는지 시나리오별로 숫자를 넣어 보여 줌
-    with st.expander("계산 방법 보기 (카드의 숫자가 어떻게 나왔나)", expanded=True):
-        base_w4 = plans["기준"]["plan"][-1]["price"]
-        tbl = cost["table"] if cost else {}
-        scen_cost = {c["scenario"]: c for c in cost["scenarios"]} if cost else {}
-        for col, s in zip(st.columns(3, gap="medium"), SCENARIOS):
-            p = plans[s]
-            buy_won = sum(r["cost_won"] for r in p["plan"])
-            hold_won = p["total_cost_won"] - buy_won
-            w4 = p["plan"][-1]["price"]
-            diff = (w4 / base_w4 - 1) * 100 if base_w4 else 0
-            err = abs(round(diff))
-            step1 = ("예측값 그대로" if s == "기준"
-                     else f"예측값 {base_w4:,.0f}원에서 과거 평균 오차 {err}%만큼 {'낮춤' if diff < 0 else '높임'}")
-            lines = [f"**{s}**",
-                     f"**① 배추값 정하기**  \n이번 주는 실제 {p['plan'][0]['price']:,.0f}원, "
-                     f"4주 뒤는 {step1} → **{w4:,.0f}원**",
-                     f"**② 5주 비용**  \n구매비(주마다 구매량 × 배추값) {buy_won / 1e4:,.0f}만원 "
-                     f"+ 보관비(창고 재고 × {company['holding_won_per_kg_week']:,.0f}원) {hold_won / 1e4:,.0f}만원 = **{p['total_cost_won'] / 1e4:,.0f}만원**",
-                     f"**③ 절감률**  \n매주 필요한 만큼만 살 때 {p['baseline_cost_won'] / 1e4:,.0f}만원보다 "
-                     f"**{p['saving_pct']}% 적음**"]
-            if s in scen_cost:
-                c = scen_cost[s]
-                per_kg = c["cabbage_cost_won"] / cost["kimchi_kg"]
-                lines += [f"**④ 김치 1kg 원가**  \n이 계획의 배추값 {per_kg:,.0f}원 (배추 {tbl.get('cabbage_kg_per_kimchi_kg', 1.5)}kg) "
-                          f"+ 양념·인건비 등 {tbl.get('other_cost_won_per_kimchi_kg', 0):,.0f}원 = **{c['unit_cost_won_per_kg']:,.0f}원**",
-                          f"**⑤ 이익률**  \n(납품가 {cost['delivery_price_won_per_kg']:,.0f}원 − 원가 {c['unit_cost_won_per_kg']:,.0f}원) "
-                          f"÷ 납품가 = **{c['margin_pct']:.1f}%**"]
-            col.markdown("\n\n".join(lines))
-        st.caption("공장 값(재고·필요량·창고 한도·보관비)과 단가(양념·인건비 등, 납품가)는 가정 값입니다.")
+    # 계산 방법: 카드의 숫자가 어떻게 나왔는지 (단계 × 시나리오 표)
+    section("계산 방법", "카드의 숫자가 이렇게 나왔습니다")
+    base_w4 = plans["기준"]["plan"][-1]["price"]
+    tbl = cost["table"] if cost else {}
+    scen_cost = {c["scenario"]: c for c in cost["scenarios"]} if cost else {}
+    hold = company["holding_won_per_kg_week"]
+    ratio = tbl.get("cabbage_kg_per_kimchi_kg", 1.5)
+    other = tbl.get("other_cost_won_per_kimchi_kg", 0)
+    deliver = cost["delivery_price_won_per_kg"] if cost else 0
+    rows = {"단계": ["① 4주 뒤 배추값", "② 구매비", "③ 보관비", "④ 5주 총비용", "⑤ 절감률",
+                     "⑥ 김치 1kg 원가", "⑦ 이익률"],
+            "계산식": ["기준 예측 ± 과거 평균 오차", "주마다 (구매량 × 배추값) 합계", f"주마다 (창고 재고 × {hold:,.0f}원) 합계",
+                     "② + ③", "매주 필요량만 살 때 비용 대비",
+                     f"배추값(김치 1kg에 배추 {ratio}kg) + 양념·인건비 등 {other:,.0f}원",
+                     f"(납품가 {deliver:,.0f}원 − ⑥) ÷ 납품가"]}
+    for s in SCENARIOS:
+        p = plans[s]
+        buy_won = sum(r["cost_won"] for r in p["plan"])
+        w4 = p["plan"][-1]["price"]
+        diff = (w4 / base_w4 - 1) * 100 if base_w4 else 0
+        col = [f"{w4:,.0f}원" + ("" if s == "기준" else f" ({diff:+.0f}%)"),
+               f"{buy_won / 1e4:,.0f}만원", f"{(p['total_cost_won'] - buy_won) / 1e4:,.0f}만원",
+               f"{p['total_cost_won'] / 1e4:,.0f}만원",
+               f"{p['saving_pct']}% (기준선 {p['baseline_cost_won'] / 1e4:,.0f}만원)"]
+        if s in scen_cost:
+            c = scen_cost[s]
+            per_kg = c["cabbage_cost_won"] / cost["kimchi_kg"]
+            col += [f"{per_kg:,.0f} + {other:,.0f} = {c['unit_cost_won_per_kg']:,.0f}원", f"{c['margin_pct']:.1f}%"]
+        else:
+            col += ["-", "-"]
+        rows[s] = col
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.caption("공장 값(재고·필요량·창고 한도·보관비)과 단가(양념·인건비 등, 납품가)는 가정 값입니다.")
 
     # 2) 주차별 구매량 비교 (막대) - 오를수록 앞당겨 사는 모습이 보임
     first = plans["기준"]["plan"]
