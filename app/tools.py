@@ -32,7 +32,7 @@ def supply(base_date: str, item: str = "배추") -> dict:
 
 
 def _scenario_prices(fc: dict, scenario: str) -> list[float]:
-    """이번 주는 현재가, 1~4주 뒤는 예측가 (시나리오별: 낙관=하한, 기준=예측, 비관=상한)."""
+    """이번 주는 현재가, 1~4주 뒤는 예측가 (낙관=예측−평균 오차, 기준=예측, 비관=예측+평균 오차)."""
     return [fc["current_price"]] + [w[SCENARIO_KEY[scenario]] for w in fc["weeks"]]
 
 
@@ -55,12 +55,20 @@ def purchase_plan(base_date: str, scenario: str = "기준", fc: dict | None = No
 
 def cost_simulation(base_date: str, plan: dict | None = None, fc: dict | None = None,
                     table_override: dict | None = None, **company_kw) -> dict:
+    """시나리오마다 "그 시나리오의 구매 계획대로 샀을 때" 원가·이익률 (카드 하나 = 계획 하나 = 이익률 하나)."""
     fc = fc or forecast(base_date, 4)
-    plan = plan or purchase_plan(base_date, fc=fc, **company_kw)
+    if plan is not None:                 # 보고서·Agent 는 기준 계획을 넘김 → 같은 공장 값으로 나머지 계획을 만듦
+        company_kw = {**plan["company"], **company_kw}
     table = dict(RULES["cost_table"])
     table.update({k: v for k, v in (table_override or {}).items() if v is not None})
-    buys = [row["buy_kg"] for row in plan["plan"]]
-    use_kg = sum(row["need_kg"] for row in plan["plan"])
-    scen = {name: _scenario_prices(fc, name) for name in SCENARIO_KEY}
-    return {"base_week": fc["base_week"], "table": table, **simulate(buys, scen, use_kg, table),
-            "is_dummy": fc["is_dummy"]}
+    out = None
+    for name in SCENARIO_KEY:
+        p = plan if (name == "기준" and plan is not None) else purchase_plan(base_date, scenario=name, fc=fc, **company_kw)
+        buys = [row["buy_kg"] for row in p["plan"]]
+        use_kg = sum(row["need_kg"] for row in p["plan"])
+        r = simulate(buys, {name: _scenario_prices(fc, name)}, use_kg, table)
+        if out is None:
+            out = r
+        else:
+            out["scenarios"] += r["scenarios"]
+    return {"base_week": fc["base_week"], "table": table, **out, "is_dummy": fc["is_dummy"]}

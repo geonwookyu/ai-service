@@ -17,15 +17,17 @@ def _confidence(width_ratio: float) -> str:
 
 
 def predict_rows(f: pd.DataFrame, models: dict, meta: dict, origins) -> pd.DataFrame:
-    """여러 기준 주에 대해 한 번에 예측 (감시·평가용). 열: origin, h, pred, low, high"""
+    """여러 기준 주에 대해 한 번에 예측 (감시·평가용). 열: origin, h, pred, low, high, err_pct
+    범위(low~high) = 예측값 ± 과거 평균 오차. 낙관·비관 시나리오 가격으로도 씀 (쉽게 설명할 수 있게 위아래 같은 폭)."""
     out = []
     x = f.loc[origins, meta["features"]]
     for h in HORIZONS:
         r = np.exp(models[h].predict(x))
         hm = meta["horizons"][str(h)]
         base = f.loc[origins, "price"].values
+        err = hm["valid_wape"]   # 과거(검증 기간) 평균 오차: 예측이 보통 이만큼 틀렸음
         out.append(pd.DataFrame({"origin": origins, "h": h, "pred": base * r,
-                                 "low": base * r * np.exp(hm["q10"]), "high": base * r * np.exp(hm["q90"])}))
+                                 "low": base * r * (1 - err), "high": base * r * (1 + err), "err_pct": err * 100}))
     return pd.concat(out, ignore_index=True)
 
 
@@ -46,7 +48,8 @@ def forecast(base_date: str, weeks: int = 4, item: str = "배추", version: str 
     rows = predict_rows(f, models, meta, [base])
     rows = rows[rows["h"] <= weeks]
     out = [{"h": int(r.h), "week": (base + pd.Timedelta(weeks=int(r.h))).strftime("%Y-%m-%d"),
-            "pred": round(float(r.pred)), "low": round(float(r.low)), "high": round(float(r.high))}
+            "pred": round(float(r.pred)), "low": round(float(r.low)), "high": round(float(r.high)),
+            "err_pct": round(float(r.err_pct))}
            for r in rows.itertuples()]
     last = out[-1]
     return {

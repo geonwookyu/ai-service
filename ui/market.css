@@ -104,3 +104,7 @@
 .kpi .sub { font-size:.84rem; color:var(--secondary); margin:.3rem 0 0; }
 .kpi ul { margin:.45rem 0 0 1rem; padding:0; font-size:.84rem; color:var(--ink); }
 .kpi .details { margin-top:.5rem; }
+.kpi .scen { text-align:center; margin:-.1rem 0 .6rem; padding-bottom:.55rem; border-bottom:1px solid var(--rule); }
+.kpi .scen b { display:block; font-size:1.75rem; font-weight:780; letter-spacing:-.02em; color:var(--ink); line-height:1.25; }
+.kpi.low .scen b { color:#17634d; } .kpi.high .scen b { color:#b3261e; }
+.kpi .scen span { display:block; font-size:.88rem; color:var(--secondary); margin-top:.1rem; }

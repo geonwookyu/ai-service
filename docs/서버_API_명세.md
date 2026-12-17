@@ -17,7 +17,7 @@
 | C1·S1 | `POST /forecast/price` | 1~4주 뒤 가격과 구간 | `ml/predict.py` (XGBoost) | - |
 | C2·S2 | `POST /forecast/supply` | 공급 위험 등급 | `ml/supply.py` (규칙) | - |
 | C3·S3 | `POST /optimize/purchase` | 비용 최소 주차별 구매량 | `logic/optimize.py` (선형계획법) | - |
-| C4·S4 | `POST /simulate/cost` | 낙관·기준·비관 원가와 이익률 | `logic/cost.py` (산식) | - |
+| C4·S4 | `POST /simulate/cost` | 낙관·기준·비관 원가와 이익률 (각 시나리오의 구매 계획대로 샀을 때) | `logic/cost.py` (산식) | - |
 | C5·S5 | `POST /rag/search` | 근거 문서 검색 | `rag/search.py` | - |
 | C5·S5 | `POST /agent/chat` | 질문 → 도구 선택·호출 → 설명, 범위 밖이면 거절 | `app/agent.py` | 설명 문장만 |
 | C5·S5 | `POST /report` | 구매전략 보고서, 수치 검증, 승인 대기 저장 | `app/report.py` | 보고서 문장만 |
@@ -82,7 +82,7 @@
   "confidence": "보통", "model_version": "xgb-20261210-191938", "is_dummy": true
 }
 ```
-- `low`~`high`: 검증 기간 오차의 하위 10%~상위 90% 구간
+- `low`~`high`: 예측값 ± 과거 평균 오차(`err_pct`, 검증 기간 WAPE). 낙관·비관 시나리오 가격으로도 씀
 - `confidence`: 4주 뒤 구간 폭 ÷ 예측가 < 20% 높음, < 40% 보통, 그 이상 낮음
 - 실패: `base_date: "2023-06-26"` → 422 `데이터 누락으로 예측을 중단했습니다. 결측 구간: 2023-06-12 (1주)`
 - 실패: 아직 수집 안 된 주 → 422 `기준 주(…) 데이터가 아직 없습니다. 마지막 수집 주: …`
@@ -126,7 +126,7 @@
   "confidence": "보통", "note": null, "is_dummy": true
 }
 ```
-- 가격: 이번 주 = 현재가, 1~4주 뒤 = 예측가 (`scenario`: 낙관=하한, 기준=예측, 비관=상한)
+- 가격: 이번 주 = 현재가, 1~4주 뒤 = 예측가 (`scenario`: 낙관=예측×(1−평균 오차), 기준=예측, 비관=예측×(1+평균 오차))
 - 총비용 = 구매비 + 보관비, 기준선 = 매주 필요량만 구매
 - 예측 신뢰도가 "낮음"이면 `note`에 비관 시나리오 확인 안내
 - 실패: `weekly_need_kg: 30000` → 422 `infeasible`, `relax: ["한 주 필요량+안전재고 30,000kg 가 저장 한도보다 큼 → 저장 한도를 30,000kg 이상으로"]`

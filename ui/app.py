@@ -148,8 +148,8 @@ def market_page():
                    "가락시장 경락가 · 상 등급 · 주 평균"), unsafe_allow_html=True)
     b.markdown(kpi(f"4주 뒤 예측 ({w4['week'][5:]} 주)",
                    f"{w4['pred']:,.0f}<small>원/kg · {change_text(w4['pred'], forecast['current_price'])}</small>",
-                   f"예측은 틀릴 수 있어요. 지난 기록으로 보면 10번 중 8번은 "
-                   f"{w4['low']:,.0f} ~ {w4['high']:,.0f}원 사이였습니다 (신뢰도 {forecast['confidence']})", "accent"),
+                   f"예측은 보통 ±{w4['err_pct']}% 정도 틀렸습니다 → "
+                   f"{w4['low']:,.0f} ~ {w4['high']:,.0f}원 (신뢰도 {forecast['confidence']})", "accent"),
                unsafe_allow_html=True)
     reasons = "".join(f"<li>{escape(r)}</li>" for r in risk["reasons"])
     c.markdown(kpi("공급 위험", escape(risk["level"]), f"판단: {escape(risk['signal'])} + 기상",
@@ -242,7 +242,7 @@ def buying_page():
     # 1) 시나리오 카드 3장: 가장 먼저 알고 싶은 "이번 주에 얼마나 사나"를 크게
     section("배추값이 이렇게 가면, 이렇게 사세요", "D3·D4 · 앞으로 5주")
     tone = {"낙관": "low", "기준": "", "비관": "high"}
-    label = {"낙관": "낙관 · 예측보다 덜 오를 때", "기준": "기준 · 예측대로 갈 때", "비관": "비관 · 예측보다 더 오를 때"}
+    label = {"낙관": "예측보다 덜 오를 때", "기준": "예측대로 갈 때", "비관": "예측보다 더 오를 때"}
     for col, s in zip(st.columns(3, gap="medium"), SCENARIOS):
         p = plans[s]
         w4 = p["plan"][-1]["price"]
@@ -251,10 +251,11 @@ def buying_page():
                              ("총비용", f"{p['total_cost_won'] / 1e4:,.0f} 만원"),
                              ("매주 필요량만 살 때보다", f"{p['saving_pct']}% 절감"),
                              ("김치 이익률", f"{margin[s]:.1f}%" if s in margin else "-")])
-        col.markdown(kpi(label[s], f"{p['plan'][0]['buy_kg']:,.0f}<small>kg 이번 주 구매</small>",
-                         tone=tone[s], extra=extra), unsafe_allow_html=True)
-    st.info("**왜 세 가지인가요?** 가격 예측은 틀릴 수 있어서, 배추값을 예측보다 낮게(낙관)·예측대로(기준)·높게(비관) "
-            "넣어 구매 계획을 세 번 짰습니다. 지난 기록으로는 10번 중 8번은 실제 가격이 낙관과 비관 사이였습니다. "
+        head = f'<div class="scen {tone[s]}"><b>{s}</b><span>{label[s]}</span></div>'
+        col.markdown(kpi("", f"{p['plan'][0]['buy_kg']:,.0f}<small>kg 이번 주 구매</small>",
+                         tone=tone[s], extra=extra).replace("<h3></h3>", head), unsafe_allow_html=True)
+    st.info("**왜 세 가지인가요?** 가격 예측은 보통 몇십 % 정도 틀립니다. 그래서 배추값을 그만큼 낮게(낙관)·"
+            "예측대로(기준)·그만큼 높게(비관) 넣어 구매 계획을 세 번 짰습니다. "
             "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
 
     # 계산 방법: 카드의 숫자가 어떻게 나왔는지 시나리오별로 숫자를 넣어 보여 줌
@@ -268,8 +269,9 @@ def buying_page():
             hold_won = p["total_cost_won"] - buy_won
             w4 = p["plan"][-1]["price"]
             diff = (w4 / base_w4 - 1) * 100 if base_w4 else 0
+            err = abs(round(diff))
             step1 = ("예측값 그대로" if s == "기준"
-                     else f"예측값 {base_w4:,.0f}원에서 {abs(diff):.0f}% {'낮춤' if diff < 0 else '높임'}")
+                     else f"예측값 {base_w4:,.0f}원에서 과거 평균 오차 {err}%만큼 {'낮춤' if diff < 0 else '높임'}")
             lines = [f"**{s}**",
                      f"**① 배추값 정하기**  \n이번 주는 실제 {p['plan'][0]['price']:,.0f}원, "
                      f"4주 뒤는 {step1} → **{w4:,.0f}원**",
@@ -280,13 +282,12 @@ def buying_page():
             if s in scen_cost:
                 c = scen_cost[s]
                 per_kg = c["cabbage_cost_won"] / cost["kimchi_kg"]
-                lines += [f"**④ 김치 1kg 원가**  \n배추값 {per_kg:,.0f}원 (배추 {tbl.get('cabbage_kg_per_kimchi_kg', 1.5)}kg) "
+                lines += [f"**④ 김치 1kg 원가**  \n이 계획의 배추값 {per_kg:,.0f}원 (배추 {tbl.get('cabbage_kg_per_kimchi_kg', 1.5)}kg) "
                           f"+ 양념·인건비 등 {tbl.get('other_cost_won_per_kimchi_kg', 0):,.0f}원 = **{c['unit_cost_won_per_kg']:,.0f}원**",
                           f"**⑤ 이익률**  \n(납품가 {cost['delivery_price_won_per_kg']:,.0f}원 − 원가 {c['unit_cost_won_per_kg']:,.0f}원) "
                           f"÷ 납품가 = **{c['margin_pct']:.1f}%**"]
             col.markdown("\n\n".join(lines))
-        st.caption("④·⑤는 기준 계획대로 샀다고 보고 배추값만 각 경우로 바꿔 계산합니다. "
-                   "공장 값(재고·필요량·창고 한도·보관비)과 단가(양념·인건비 등, 납품가)는 가정 값입니다.")
+        st.caption("공장 값(재고·필요량·창고 한도·보관비)과 단가(양념·인건비 등, 납품가)는 가정 값입니다.")
 
     # 2) 주차별 구매량 비교 (막대) - 오를수록 앞당겨 사는 모습이 보임
     first = plans["기준"]["plan"]
