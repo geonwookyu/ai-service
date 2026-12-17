@@ -92,3 +92,15 @@
   .stApp [data-testid="stHorizontalBlock"]:has(.page-title) .stRadio label { padding:.35rem .32rem; }
 
 }
+
+/* 요약 카드 (가격·공급 위험, 구매 계획 비교) */
+.kpi { border:1px solid var(--rule); border-top:4px solid var(--ink); border-radius:6px; padding:.9rem 1.1rem 1rem; background:#fff; height:100%; }
+.kpi.high { border-top-color:#b3261e; } .kpi.mid { border-top-color:#c98a12; } .kpi.low { border-top-color:#17634d; }
+.kpi.accent { border-top-color:#af6424; }
+.kpi h3 { font-size:.86rem; font-weight:600; color:var(--secondary); margin:0 0 .35rem; }
+.kpi .v { font-size:2.1rem; font-weight:680; letter-spacing:-.04em; color:var(--ink); line-height:1.15; font-variant-numeric:tabular-nums; }
+.kpi .v small { font-size:.85rem; font-weight:500; color:var(--secondary); margin-left:.3rem; letter-spacing:0; }
+.kpi .v.high { color:#b3261e; } .kpi .v.mid { color:#c98a12; } .kpi .v.low { color:#17634d; }
+.kpi .sub { font-size:.84rem; color:var(--secondary); margin:.3rem 0 0; }
+.kpi ul { margin:.45rem 0 0 1rem; padding:0; font-size:.84rem; color:var(--ink); }
+.kpi .details { margin-top:.5rem; }
