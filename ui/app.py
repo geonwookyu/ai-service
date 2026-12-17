@@ -201,33 +201,40 @@ def market_page():
     # 2) 주 단위 차트 하나: 실제 주 평균 가격(초록) → 예측(주황, 범위) + 거래량(회색 막대)
     left, right = st.columns([2.1, 1], gap="large")
     with left:
-        section("주 평균 가격 · 거래량 · 4주 예측", "최근 26주 + 앞으로 4주")
+        section("주 평균 가격 · 거래량 · 공급 위험 · 4주 예측", "최근 26주 + 앞으로 4주")
         if weekly and weekly["rows"]:
             frame = pd.DataFrame(weekly["rows"])
             frame["week"] = pd.to_datetime(frame["week"])
-            pred = pd.DataFrame([{"week": pd.Timestamp(forecast["base_week"]), "price": forecast["current_price"],
-                                  "low": forecast["current_price"], "high": forecast["current_price"], "label": "기준 주"}]
-                                + [{"week": pd.Timestamp(w["week"]), "price": w["pred"], "low": w["low"],
-                                    "high": w["high"], "label": f"{w['h']}주 뒤"} for w in forecast["weeks"]])
+            pred = pd.DataFrame([{"week": pd.Timestamp(forecast["base_week"]), "price": forecast["current_price"], "label": "기준 주"}]
+                                + [{"week": pd.Timestamp(w["week"]), "price": w["pred"], "label": f"{w['h']}주 뒤"}
+                                   for w in forecast["weeks"]])
             x = alt.X("week:T", title=None, axis=alt.Axis(format="%m/%d", labelAngle=0))
             yp = alt.Y("price:Q", title="가격 (원/kg)", scale=alt.Scale(zero=False))
+            # 공급 위험이 보통·높음이었던 주를 배경색으로 (그 주 기준 판정) → 경보 뒤에 값이 올랐는지 보임
+            risk_weeks = frame[frame["risk"].isin(["높음", "보통"])].copy()
+            risk_weeks["end"] = risk_weeks["week"] + pd.Timedelta(days=7)
+            band = alt.Chart(risk_weeks).mark_rect(opacity=.16).encode(
+                x="week:T", x2="end:T",
+                color=alt.Color("risk:N", scale=alt.Scale(domain=["높음", "보통"], range=["#d23c32", "#e0a321"]), legend=None),
+                tooltip=[alt.Tooltip("week:T", title="주"), alt.Tooltip("risk:N", title="공급 위험")])
             price_layers = alt.layer(
-                alt.Chart(pred).mark_area(color=ORANGE, opacity=.13).encode(x=x, y="low:Q", y2="high:Q"),
                 alt.Chart(frame).mark_line(color=GREEN, strokeWidth=2.6).encode(
-                    x=x, y=yp, tooltip=[alt.Tooltip("week:T", title="주"), alt.Tooltip("price:Q", title="주 평균", format=",.0f")]),
-                alt.Chart(pred).mark_line(color=ORANGE, strokeDash=[5, 3], point=alt.OverlayMarkDef(color=ORANGE, filled=True, size=55)).encode(
-                    x=x, y=yp, tooltip=[alt.Tooltip("label:N", title="예측"), alt.Tooltip("price:Q", title="예측가", format=",.0f"),
-                                        alt.Tooltip("low:Q", title="하한", format=",.0f"), alt.Tooltip("high:Q", title="상한", format=",.0f")]))
+                    x=x, y=yp, tooltip=[alt.Tooltip("week:T", title="주"), alt.Tooltip("price:Q", title="주 평균", format=",.0f"),
+                                        alt.Tooltip("risk:N", title="공급 위험")]),
+                alt.Chart(pred).mark_line(color=ORANGE, strokeDash=[5, 3],
+                                          point=alt.OverlayMarkDef(color=ORANGE, filled=True, size=55)).encode(
+                    x=x, y=yp, tooltip=[alt.Tooltip("label:N", title="예측"), alt.Tooltip("price:Q", title="예측가", format=",.0f")]))
             if weekly["has_volume"]:
                 vol = alt.Chart(frame).mark_bar(color="#c9d3cc", opacity=.7).encode(
                     x=x, y=alt.Y("volume_ton:Q", title="거래량 (톤)"),
                     tooltip=[alt.Tooltip("week:T", title="주"), alt.Tooltip("volume_ton:Q", title="거래량(톤)", format=",.0f")])
-                chart = alt.layer(vol, price_layers).resolve_scale(y="independent")
+                chart = alt.layer(band, vol, price_layers).resolve_scale(y="independent")
             else:
-                chart = price_layers
+                chart = alt.layer(band, price_layers)
             st.altair_chart(chart_style(chart, 300), theme=None, use_container_width=True)
             markup('<div class="plot-key"><span class="line-key">실제 주 평균 가격</span>'
-                   '<span class="range-key">예측가 · 범위</span><span>회색 막대 = 거래량</span></div>')
+                   '<span class="range-key">1~4주 예측가</span><span>회색 막대 = 거래량</span>'
+                   '<span style="color:#d23c32">■ 공급 위험 높음</span><span style="color:#c98a12">■ 보통</span></div>')
     with right:
         section("주별 예측", "원/kg")
         markup(detail_list([(f"{w['h']}주 뒤 ({w['week'][5:]})", f"{w['pred']:,} ({w['low']:,}~{w['high']:,})")

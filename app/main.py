@@ -7,6 +7,8 @@
 """
 import time
 
+import pandas as pd
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
@@ -20,6 +22,7 @@ from data.prices import DataMissingError
 from logic.cost import MissingPriceError
 from logic.optimize import InfeasibleError
 from ml import monitor
+from ml.supply import assess
 from rag.search import search
 
 app = FastAPI(title="농산물 구매 최적화 AI Agent API (실증: 배추)", version="0.2.0")
@@ -82,8 +85,14 @@ def api_prices(base_date: str, days: int = 30):
 
 @app.get("/prices/weekly", summary="기준 주까지 최근 주간 시세·거래량·기온 (예측·위험 그래프용)")
 def api_prices_weekly(base_date: str, weeks: int = 26):
-    return {"is_practice": prices.is_practice(), "has_volume": prices.has_volume(),
-            "rows": prices.recent(base_date, weeks)}
+    rows = prices.recent(base_date, weeks)
+    df = prices.load()
+    for r in rows:   # 그 주 기준 공급 위험 등급 (그 주까지 정보만 사용, 그래프 배경색용)
+        try:
+            r["risk"] = assess(df, pd.Timestamp(r["week"]))["level"]
+        except Exception:
+            r["risk"] = None
+    return {"is_practice": prices.is_practice(), "has_volume": prices.has_volume(), "rows": rows}
 
 
 @app.post("/forecast/price", summary="S1 가격 예측: 1~4주 뒤 주간 도매가와 구간")
