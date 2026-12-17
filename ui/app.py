@@ -1,7 +1,7 @@
 """화면 (Streamlit). 담당: 프론트(karo-oo) 디자인·시세 화면 / 통합: 백엔드 (D1~D7 기능 연결). Codex·Claude 작성 보조.
 
 메뉴 순서 = 데모 장면 순서
-  가격 예측(D1) · 공급 위험(D2) · 구매 계획·원가(D3, D4) · 보고서·승인(D5) · 성능 관리(D6) · Agent 질문(D7)
+  가격·공급 위험(D1, D2) · 구매 계획·원가(D3, D4) · 보고서·승인(D5) · 성능 관리(D6) · Agent 질문(D7)
 기준일: 처음에는 최신 거래일(운영 방식). [데모 날짜] 를 누르면 2025-07-12(토) (기준 주 = 07-07 주, 여름 급등 초입).
 
 실행:  streamlit run ui/app.py   (서버를 먼저 켜 두세요: uvicorn app.main:app --port 8000)
@@ -25,6 +25,7 @@ LEVEL_BOX = {"높음": st.error, "보통": st.warning, "낮음": st.success}
 COMPANY_DEFAULT = {"stock_kg": 3000.0, "weekly_need_kg": 10000.0, "max_storage_kg": 25000.0,
                    "holding_won_per_kg_week": 25.0}
 GREEN, ORANGE = "#17634d", "#af6424"
+SCENARIOS = ["낙관", "기준", "비관"]   # 예측 범위 아래쪽 · 예측값 · 위쪽
 
 
 # ---------- 공통 도구 ----------
@@ -165,8 +166,14 @@ def price_ledger(rows):
         st.dataframe(prices.iloc[::-1], hide_index=True, use_container_width=True)
 
 
-def prices_page():
-    base = base_controls("배추 시세와 4주 예측")
+def market_page():
+    """D1 + D2: 가격 예측과 공급 위험을 한 화면에. 같은 기준일·같은 예측값을 같이 보여 줌."""
+    base = base_controls("배추 시세 · 4주 예측 · 공급 위험")
+    forecast = prices_section(base)
+    supply_section(base, forecast)
+
+
+def prices_section(base):
     period = st.radio("조회 기간", [30, 90, 180], index=1, horizontal=True, format_func=lambda n: f"{n}일",
                       key="price_period")
     recent = call("GET", "/prices", params={"base_date": base, "days": period})
@@ -175,9 +182,9 @@ def prices_page():
     practice_note(recent)
     if recent is not None and not rows:
         st.info(f"기준일 이전 {period}일에 가격 자료가 없습니다. 다른 기준일을 선택하세요.")
-        return
+        return forecast
     if not rows:
-        return
+        return forecast
 
     quote, outlook = st.columns([1.65, 1])
     with quote:
@@ -221,16 +228,16 @@ def prices_page():
                        f"{forecast['current_price']:,.0f}원 · 모델 {forecast['model_version']}")
         section("최근 거래", "원/kg")
         price_ledger(rows)
+    return forecast
 
 
 # ---------- D2 공급 위험 (S2) ----------
-def supply_page():
-    base = base_controls("공급 위험 경보")
+def supply_section(base, forecast):
     risk = call("POST", "/forecast/supply", json={"base_date": base})
     weekly = call("GET", "/prices/weekly", params={"base_date": base, "weeks": 26})
     if not risk:
         return
-    practice_note(risk)
+    section("공급 위험 경보", "D2 · 같은 기준 주")
     left, right = st.columns([1.2, 1], gap="large")
     with left:
         LEVEL_BOX[risk["level"]](f"공급 위험: {risk['level']}  ·  {risk['base_week']} 주")
@@ -244,15 +251,26 @@ def supply_page():
                        ("다음 주 예상 거래량", f"{risk['volume_next_ton'][0]:,} 톤")] + entries
         if risk["price_rise_pct"] is not None:
             entries = [("최근 2주 가격 변화", f"{risk['price_rise_pct']:+.1f}%")] + entries
+        if forecast:   # 위 가격 예측과 같은 값: 위험 판단과 앞으로의 가격 흐름을 한눈에
+            w4 = forecast["weeks"][-1]
+            entries = [("4주 뒤 예측가 (가격 예측)", f"{w4['pred']:,.0f}원 ({change_text(w4['pred'], forecast['current_price'])})")] + entries
         markup(detail_list(entries))
     if weekly and weekly["rows"]:
-        section("최근 26주 가격과 기온" if not weekly["has_volume"] else "최근 26주 가격과 거래량", "주 단위")
+        section(("최근 26주 가격과 기온" if not weekly["has_volume"] else "최근 26주 가격과 거래량")
+                + (" + 1~4주 예측" if forecast else ""), "주 단위")
         frame = pd.DataFrame(weekly["rows"])
         frame["week"] = pd.to_datetime(frame["week"])
         x = alt.X("week:T", title=None, axis=alt.Axis(format="%m/%d", labelAngle=0))
+        y_price = alt.Y("price:Q", title="가격 (원/kg)", scale=alt.Scale(zero=False))
         price = alt.Chart(frame).mark_line(color=GREEN, strokeWidth=2.5).encode(
-            x=x, y=alt.Y("price:Q", title="가격 (원/kg)", scale=alt.Scale(zero=False)),
+            x=x, y=y_price,
             tooltip=[alt.Tooltip("week:T", title="주"), alt.Tooltip("price:Q", title="가격", format=",.0f")])
+        if forecast:   # 주 평균 실제값 뒤에 주 평균 예측값을 이어 그림 (같은 가격 축)
+            pred = pd.DataFrame([{"week": pd.Timestamp(forecast["base_week"]), "price": forecast["current_price"]}]
+                                + [{"week": pd.Timestamp(w["week"]), "price": w["pred"]} for w in forecast["weeks"]])
+            price = alt.layer(price, alt.Chart(pred).mark_line(color=ORANGE, strokeDash=[4, 3], point=True).encode(
+                x=x, y=y_price,
+                tooltip=[alt.Tooltip("week:T", title="예측 주"), alt.Tooltip("price:Q", title="예측가", format=",.0f")]))
         if weekly["has_volume"]:
             second = alt.Chart(frame).mark_bar(color="#b9c7bf", opacity=.6).encode(
                 x=x, y=alt.Y("volume_ton:Q", title="거래량 (톤)"))
@@ -282,24 +300,52 @@ def buying_page():
     base = base_controls("구매 계획과 원가")
     section("가상 김치 공장 정보", "보고서·질문에도 이 값을 씁니다")
     company = company_inputs()
-    scen = st.radio("어떤 예측가로 계획할까요?", ["기준", "비관", "낙관"], horizontal=True, key="scenario")
-    if st.button("구매 계획 계산", type="primary"):
-        st.session_state.plan = call("POST", "/optimize/purchase", json={"base_date": base, "scenario": scen, **company})
+    if st.button("구매 계획 계산 (낙관·기준·비관)", type="primary"):
+        plans = {s: call("POST", "/optimize/purchase", json={"base_date": base, "scenario": s, **company})
+                 for s in SCENARIOS}
+        st.session_state.plans = plans if all(plans.values()) else None
         st.session_state.cost = (call("POST", "/simulate/cost", json={"base_date": base, **company})
-                                 if st.session_state.plan else None)
-    plan, cost = st.session_state.get("plan"), st.session_state.get("cost")
-    if not plan:
+                                 if st.session_state.plans else None)
+    plans, cost = st.session_state.get("plans"), st.session_state.get("cost")
+    if not plans:
         return
-    practice_note(plan)
-    section(f"주차별 구매 계획 ({plan['scenario']} 시나리오)", "D3")
-    table = pd.DataFrame(plan["plan"])[["label", "week", "price", "need_kg", "buy_kg", "end_stock_kg", "cost_won"]]
-    table.columns = ["주차", "주 시작일", "가격(원/kg)", "필요량(kg)", "구매량(kg)", "주말 재고(kg)", "구매비(원)"]
+    practice_note(plans["기준"])
+
+    section("시나리오 비교", "D3 · 앞으로 5주")
+    summary = pd.DataFrame([{"시나리오": s, "총 구매량(kg)": sum(r["buy_kg"] for r in p["plan"]),
+                             "이번 주 구매량(kg)": p["plan"][0]["buy_kg"],
+                             "총비용(원)": p["total_cost_won"], "매주 필요량만 살 때(원)": p["baseline_cost_won"],
+                             "절감률(%)": p["saving_pct"]} for s, p in plans.items()])
+    st.dataframe(summary.style.format({c: "{:,.0f}" for c in summary.columns[1:5]} | {"절감률(%)": "{:.1f}"}),
+                 hide_index=True, use_container_width=True)
+    st.caption("낙관 = 예측 범위 아래쪽 가격, 기준 = 예측값, 비관 = 예측 범위 위쪽 가격. 이번 주는 셋 다 기준 주 실제 가격.")
+
+    section("주차별 가격과 구매량", "시나리오별 나란히")
+    first = plans["기준"]["plan"]
+    rows = []
+    for k, r in enumerate(first):
+        row = {"주차": r["label"], "주 시작일": r["week"], "필요량(kg)": r["need_kg"]}
+        for s in SCENARIOS:
+            row[f"{s} 가격"] = plans[s]["plan"][k]["price"]
+        for s in SCENARIOS:
+            row[f"{s} 구매량"] = plans[s]["plan"][k]["buy_kg"]
+        rows.append(row)
+    table = pd.DataFrame(rows)
     st.dataframe(table.style.format("{:,.0f}", subset=table.columns[2:]), hide_index=True, use_container_width=True)
-    markup(detail_list([("총비용 (구매비 + 보관비)", f"{plan['total_cost_won']:,} 원"),
-                        ("매주 필요량만 구매할 때", f"{plan['baseline_cost_won']:,} 원"),
-                        ("절감률", f"{plan['saving_pct']}%")]))
-    if plan["note"]:
-        st.warning(plan["note"])
+    buys = pd.DataFrame([{"주차": r["label"], "시나리오": s, "구매량": plans[s]["plan"][k]["buy_kg"]}
+                         for k, r in enumerate(first) for s in SCENARIOS])
+    bars = alt.Chart(buys).mark_bar().encode(
+        x=alt.X("주차:N", sort=[r["label"] for r in first], title=None, axis=alt.Axis(labelAngle=0)),
+        xOffset=alt.XOffset("시나리오:N", sort=SCENARIOS),
+        y=alt.Y("구매량:Q", title="구매량 (kg)"),
+        color=alt.Color("시나리오:N", sort=SCENARIOS, scale=alt.Scale(range=["#7fb59a", GREEN, ORANGE]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["주차:N", "시나리오:N", alt.Tooltip("구매량:Q", format=",.0f")])
+    st.altair_chart(chart_style(bars, 230), theme=None, use_container_width=True)
+    for s in SCENARIOS:
+        if plans[s]["note"]:
+            st.warning(f"{s}: {plans[s]['note']}")
+
     if cost:
         section("시나리오별 원가와 이익률", "D4 · 김치 1kg 기준")
         frame = pd.DataFrame(cost["scenarios"])
@@ -309,10 +355,11 @@ def buying_page():
                                           "unit_cost_won_per_kg": "김치 1kg 원가(원)", "margin_pct": "이익률(%)"})
             st.dataframe(shown.style.format({"배추 구매비(원)": "{:,.0f}", "김치 1kg 원가(원)": "{:,.0f}",
                                              "이익률(%)": "{:.1f}"}), hide_index=True, use_container_width=True)
-            st.caption(f"납품 단가 {cost['delivery_price_won_per_kg']:,}원/kg · 생산량 {cost['kimchi_kg']:,}kg · 단가표는 가정 값")
+            st.caption(f"기준 계획대로 샀을 때 배추값이 낙관·기준·비관으로 가면의 이익률 · 납품 단가 "
+                       f"{cost['delivery_price_won_per_kg']:,}원/kg · 생산량 {cost['kimchi_kg']:,}kg · 단가표는 가정 값")
         with right:
             bars = alt.Chart(frame).mark_bar(color=GREEN).encode(
-                x=alt.X("scenario:N", sort=["낙관", "기준", "비관"], title=None, axis=alt.Axis(labelAngle=0)),
+                x=alt.X("scenario:N", sort=SCENARIOS, title=None, axis=alt.Axis(labelAngle=0)),
                 y=alt.Y("margin_pct:Q", title="이익률 (%)"),
                 tooltip=[alt.Tooltip("scenario:N", title="시나리오"), alt.Tooltip("margin_pct:Q", title="이익률", format=".1f")])
             st.altair_chart(chart_style(bars, 200), theme=None, use_container_width=True)
@@ -403,7 +450,7 @@ css = Path(__file__).with_name("market.css").read_text(encoding="utf-8")
 markup(f"<style>{css}</style>")
 brand, nav = st.columns([1, 3])
 brand.markdown('<div class="brand"><i aria-hidden="true"></i>배추 구매 도우미</div>', unsafe_allow_html=True)
-PAGES = {"가격 예측": prices_page, "공급 위험": supply_page, "구매 계획·원가": buying_page,
+PAGES = {"가격·공급 위험": market_page, "구매 계획·원가": buying_page,
          "보고서·승인": report_page, "성능 관리": monitor_page, "Agent 질문": questions_page}
 choice = nav.radio("업무 메뉴", list(PAGES), horizontal=True, label_visibility="collapsed", key="desk_nav")
 if "latest_trade" not in st.session_state:
