@@ -124,3 +124,10 @@
 .scen-table tr.key td.num { font-size:1.45rem; font-weight:760; }
 .scen-table tr.key td.num.low { color:#17634d; } .scen-table tr.key td.num.high { color:#b3261e; }
 .scen-table tr.key2 td.num { font-weight:760; }
+.scen-table.sched th { text-align:center; color:var(--ink); }
+.scen-table.sched th span { display:block; font-size:.75rem; font-weight:400; color:var(--secondary); }
+.scen-table.sched td:first-child { white-space:nowrap; }
+.scen-table.sched tr.price td, .scen-table.sched tr.need td { color:var(--secondary); font-weight:450; }
+.scen-table.sched b.low { color:#17634d; } .scen-table.sched b.high { color:#b3261e; }
+.scen-table.sched .buy { font-size:1.15rem; }
+.scen-table.sched .rest { color:#a9b2ad; font-weight:450; }

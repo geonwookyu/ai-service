@@ -283,20 +283,21 @@ def buying_page():
             "예측대로(기준)·그만큼 높게(비관) 넣어 구매 계획을 세 번 짰습니다. "
             "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
 
-    # 2) 주차별 구매량 비교 (막대) - 오를수록 앞당겨 사는 모습이 보임
+    # 2) 5주 구매 일정표: 주 = 가로, 사는 주는 숫자 / 안 사는 주는 "쉼" (그래프보다 바로 읽힘)
     first = plans["기준"]["plan"]
-    section("주차별 구매량 비교", "kg")
-    buys = pd.DataFrame([{"주차": r["label"], "시나리오": s, "구매량": plans[s]["plan"][k]["buy_kg"],
-                          "가격": plans[s]["plan"][k]["price"]}
-                         for k, r in enumerate(first) for s in SCENARIOS])
-    bars = alt.Chart(buys).mark_bar().encode(
-        x=alt.X("주차:N", sort=[r["label"] for r in first], title=None, axis=alt.Axis(labelAngle=0)),
-        xOffset=alt.XOffset("시나리오:N", sort=SCENARIOS),
-        y=alt.Y("구매량:Q", title="구매량 (kg)"),
-        color=alt.Color("시나리오:N", sort=SCENARIOS, scale=alt.Scale(range=["#7fb59a", GREEN, ORANGE]),
-                        legend=alt.Legend(orient="top", title=None)),
-        tooltip=["주차:N", "시나리오:N", alt.Tooltip("구매량:Q", format=",.0f"), alt.Tooltip("가격:Q", title="가격(원/kg)", format=",.0f")])
-    st.altair_chart(chart_style(bars, 240), theme=None, use_container_width=True)
+    section("5주 구매 일정", "쌀 때 사 두고, 비쌀 때는 재고로 버팁니다")
+    heads = "".join(f"<th>{r['label']}<span>{r['week'][5:].replace('-', '/')} 주</span></th>" for r in first)
+    def row(name, values, kind=""):
+        return f"<tr class='{kind}'><td>{name}</td>" + "".join(f"<td class='num'>{v}</td>" for v in values) + "</tr>"
+    body = row("배추값 (기준 예측, 원/kg)", [f"{r['price']:,.0f}" for r in first], "price")
+    body += row("필요량 (kg)", [f"{r['need_kg']:,.0f}" for r in first], "need")
+    for s in SCENARIOS:
+        vals = [f"<b class='buy {cls[s]}'>{r['buy_kg']:,.0f}</b>" if r["buy_kg"] > 0 else "<span class='rest'>쉼</span>"
+                for r in plans[s]["plan"]]
+        body += row(f"<b class='{cls[s]}'>{s}</b> 구매 (kg)", vals)
+    body += row("주말 재고 (기준, kg)", [f"{r['end_stock_kg']:,.0f}" for r in first], "need")
+    markup(f'<table class="scen-table sched"><thead><tr><th></th>{heads}</tr></thead><tbody>{body}</tbody></table>')
+    st.caption("배추값이 오르기 전 주에 많이 사 두고, 비싼 주에는 사 둔 재고로 버팁니다. 창고 한도를 넘거나 재고가 모자라지 않게 계산합니다.")
     for s in SCENARIOS:
         if plans[s]["note"]:
             st.info(plans[s]["note"])
