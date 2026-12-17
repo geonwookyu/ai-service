@@ -237,30 +237,8 @@ def buying_page():
         return
     practice_note(plans["기준"])
 
-    margin = {s["scenario"]: s["margin_pct"] for s in cost["scenarios"]} if cost else {}
-
-    # 1) 시나리오 카드 3장: 가장 먼저 알고 싶은 "이번 주에 얼마나 사나"를 크게
+    # 1) 시나리오 비교표 하나: 열 = 낙관·기준·비관, 행 = 이번 주 구매 → 계산 단계 (계산식 함께)
     section("배추값이 이렇게 가면, 이렇게 사세요", "D3·D4 · 앞으로 5주")
-    tone = {"낙관": "low", "기준": "", "비관": "high"}
-    label = {"낙관": "예측보다 덜 오를 때", "기준": "예측대로 갈 때", "비관": "예측보다 더 오를 때"}
-    for col, s in zip(st.columns(3, gap="medium"), SCENARIOS):
-        p = plans[s]
-        w4 = p["plan"][-1]["price"]
-        extra = detail_list([("4주 뒤 배추값", f"{w4:,.0f} 원/kg"),
-                             ("5주 총 구매량", f"{sum(r['buy_kg'] for r in p['plan']):,.0f} kg"),
-                             ("총비용", f"{p['total_cost_won'] / 1e4:,.0f} 만원"),
-                             ("매주 필요량만 살 때보다", f"{p['saving_pct']}% 절감"),
-                             ("김치 이익률", f"{margin[s]:.1f}%" if s in margin else "-")])
-        head = f'<div class="scen {tone[s]}"><b>{s}</b><span>{label[s]}</span></div>'
-        col.markdown(kpi("", f"{p['plan'][0]['buy_kg']:,.0f}<small>kg 이번 주 구매</small>",
-                         tone=tone[s], extra=extra).replace("<h3></h3>", head), unsafe_allow_html=True)
-    st.info("**왜 세 가지인가요?** 가격 예측은 보통 몇십 % 정도 틀립니다. 그래서 배추값을 그만큼 낮게(낙관)·"
-            "예측대로(기준)·그만큼 높게(비관) 넣어 구매 계획을 세 번 짰습니다. "
-            "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
-
-    # 계산 방법: 카드의 숫자가 어떻게 나왔는지 시나리오별로 숫자를 넣어 보여 줌
-    # 계산 방법: 카드의 숫자가 어떻게 나왔는지 (단계 × 시나리오 표)
-    section("계산 방법", "카드의 숫자가 이렇게 나왔습니다")
     base_w4 = plans["기준"]["plan"][-1]["price"]
     tbl = cost["table"] if cost else {}
     scen_cost = {c["scenario"]: c for c in cost["scenarios"]} if cost else {}
@@ -268,30 +246,42 @@ def buying_page():
     ratio = tbl.get("cabbage_kg_per_kimchi_kg", 1.5)
     other = tbl.get("other_cost_won_per_kimchi_kg", 0)
     deliver = cost["delivery_price_won_per_kg"] if cost else 0
-    rows = {"단계": ["① 4주 뒤 배추값", "② 구매비", "③ 보관비", "④ 5주 총비용", "⑤ 절감률",
-                     "⑥ 김치 1kg 원가", "⑦ 이익률"],
-            "계산식": ["기준 예측 ± 과거 평균 오차", "주마다 (구매량 × 배추값) 합계", f"주마다 (창고 재고 × {hold:,.0f}원) 합계",
-                     "② + ③", "매주 필요량만 살 때 비용 대비",
-                     f"배추값(김치 1kg에 배추 {ratio}kg) + 양념·인건비 등 {other:,.0f}원",
-                     f"(납품가 {deliver:,.0f}원 − ⑥) ÷ 납품가"]}
+    items = [("이번 주 구매량", "비용이 가장 적게 드는 양 (선형계획법)"),
+             ("① 4주 뒤 배추값", "기준 예측 ± 과거 평균 오차"),
+             ("② 구매비", "주마다 (구매량 × 배추값) 합계"),
+             ("③ 보관비", f"주마다 (창고 재고 × {hold:,.0f}원) 합계"),
+             ("④ 5주 총비용", "② + ③"),
+             ("⑤ 절감률", "매주 필요량만 살 때 비용 대비"),
+             ("⑥ 김치 1kg 원가", f"배추값(김치 1kg에 배추 {ratio}kg) + 양념·인건비 등 {other:,.0f}원"),
+             ("⑦ 김치 이익률", f"(납품가 {deliver:,.0f}원 − ⑥) ÷ 납품가")]
+    cells = {}
     for s in SCENARIOS:
         p = plans[s]
         buy_won = sum(r["cost_won"] for r in p["plan"])
         w4 = p["plan"][-1]["price"]
         diff = (w4 / base_w4 - 1) * 100 if base_w4 else 0
-        col = [f"{w4:,.0f}원" + ("" if s == "기준" else f" ({diff:+.0f}%)"),
+        col = [f"{p['plan'][0]['buy_kg']:,.0f} kg",
+               f"{w4:,.0f}원" + ("" if s == "기준" else f" ({diff:+.0f}%)"),
                f"{buy_won / 1e4:,.0f}만원", f"{(p['total_cost_won'] - buy_won) / 1e4:,.0f}만원",
                f"{p['total_cost_won'] / 1e4:,.0f}만원",
-               f"{p['saving_pct']}% (기준선 {p['baseline_cost_won'] / 1e4:,.0f}만원)"]
-        if s in scen_cost:
-            c = scen_cost[s]
-            per_kg = c["cabbage_cost_won"] / cost["kimchi_kg"]
-            col += [f"{per_kg:,.0f} + {other:,.0f} = {c['unit_cost_won_per_kg']:,.0f}원", f"{c['margin_pct']:.1f}%"]
-        else:
-            col += ["-", "-"]
-        rows[s] = col
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+               f"{p['saving_pct']}% <small>(기준선 {p['baseline_cost_won'] / 1e4:,.0f}만원)</small>"]
+        c = scen_cost.get(s)
+        col += ([f"{c['cabbage_cost_won'] / cost['kimchi_kg']:,.0f} + {other:,.0f} = {c['unit_cost_won_per_kg']:,.0f}원",
+                 f"{c['margin_pct']:.1f}%"] if c else ["-", "-"])
+        cells[s] = col
+    sub = {"낙관": "예측보다 덜 오를 때", "기준": "예측대로 갈 때", "비관": "예측보다 더 오를 때"}
+    cls = {"낙관": "low", "기준": "", "비관": "high"}
+    head = "".join(f'<th class="sc {cls[s]}"><b>{s}</b><span>{sub[s]}</span></th>' for s in SCENARIOS)
+    body = ""
+    for k, (name, how) in enumerate(items):
+        tr = ' class="key"' if k == 0 else (' class="key2"' if k in (4, 7) else "")
+        body += (f"<tr{tr}><td>{escape(name)}</td><td class='how'>{escape(how)}</td>"
+                 + "".join(f"<td class='num {cls[s]}'>{cells[s][k]}</td>" for s in SCENARIOS) + "</tr>")
+    markup(f'<table class="scen-table"><thead><tr><th>항목</th><th>계산식</th>{head}</tr></thead><tbody>{body}</tbody></table>')
     st.caption("공장 값(재고·필요량·창고 한도·보관비)과 단가(양념·인건비 등, 납품가)는 가정 값입니다.")
+    st.info("**왜 세 가지인가요?** 가격 예측은 보통 몇십 % 정도 틀립니다. 그래서 배추값을 그만큼 낮게(낙관)·"
+            "예측대로(기준)·그만큼 높게(비관) 넣어 구매 계획을 세 번 짰습니다. "
+            "세 경우 모두 이번 주에 많이 사라고 나오면, 지금 사 두는 쪽이 안전합니다.")
 
     # 2) 주차별 구매량 비교 (막대) - 오를수록 앞당겨 사는 모습이 보임
     first = plans["기준"]["plan"]

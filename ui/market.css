@@ -108,3 +108,19 @@
 .kpi .scen b { display:block; font-size:1.75rem; font-weight:780; letter-spacing:-.02em; color:var(--ink); line-height:1.25; }
 .kpi.low .scen b { color:#17634d; } .kpi.high .scen b { color:#b3261e; }
 .kpi .scen span { display:block; font-size:.88rem; color:var(--secondary); margin-top:.1rem; }
+
+/* 구매 계획 시나리오 비교표 */
+.scen-table { width:100%; border-collapse:collapse; margin:.4rem 0 .3rem; font-size:.92rem; background:#fff; }
+.scen-table th, .scen-table td { border-bottom:1px solid var(--rule); padding:.6rem .8rem; text-align:left; color:var(--ink); }
+.scen-table thead th { border-bottom:2px solid var(--ink); font-weight:600; color:var(--secondary); vertical-align:bottom; }
+.scen-table th.sc { text-align:center; }
+.scen-table th.sc b { display:block; font-size:1.6rem; font-weight:780; color:var(--ink); line-height:1.25; }
+.scen-table th.sc.low b { color:#17634d; } .scen-table th.sc.high b { color:#b3261e; }
+.scen-table th.sc span { display:block; font-size:.8rem; font-weight:450; color:var(--secondary); }
+.scen-table td.how { color:var(--secondary); font-size:.84rem; }
+.scen-table td.num { text-align:center; font-variant-numeric:tabular-nums; font-weight:600; }
+.scen-table td.num small { font-weight:400; color:var(--secondary); }
+.scen-table tr.key td { background:#f4f7f5; font-size:1.05rem; }
+.scen-table tr.key td.num { font-size:1.45rem; font-weight:760; }
+.scen-table tr.key td.num.low { color:#17634d; } .scen-table tr.key td.num.high { color:#b3261e; }
+.scen-table tr.key2 td.num { font-weight:760; }
